@@ -1,0 +1,273 @@
+{% extends "web/base.html" %}
+
+{% block title %}A/B 质量评测实验室 · GameHelper{% endblock %}
+
+{% block content %}
+<div class="max-w-[1360px] mx-auto px-4 sm:px-6 py-7 space-y-6"
+     x-data="evalLabApp()" x-init="init()">
+
+  <!-- Hero Banner -->
+  <section class="gh-surface gh-accent-top rounded-2xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+    <div class="space-y-1.5 max-w-3xl">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-violet-500/15 border border-violet-500/35 text-violet-300">
+          EVAL LAB · 多模型 vs 单模型 A/B 验证
+        </span>
+        <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-white/5 border border-white/10 gh-text-muted">
+          {{ sample_cases|length }} 份盲测策划案就绪
+        </span>
+      </div>
+      <h1 class="text-xl sm:text-2xl font-semibold tracking-tight">
+        客观量化「双视角并行评审」对比「单模型一次性输出」的真实收益
+      </h1>
+      <p class="text-xs sm:text-sm gh-text-muted leading-relaxed">
+        在同一批历史策划案与硬约束（2 人 / 14 天 / 无专职美术）下对比三组策略的 <strong class="text-rose-300">风险检出深度</strong>、<strong class="text-violet-300">视角分歧保留率</strong> 与 <strong class="text-emerald-300">原文锚定引用准确率</strong>，支持一键导出 CSV / Markdown 人工盲测表。
+      </p>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+      <a x-show="details.length > 0" href="{% url 'web:api_eval_download' 'csv' %}"
+         class="px-3 py-2 rounded-xl text-xs font-medium border border-white/15 hover:bg-white/5 gh-text-muted flex items-center gap-1.5 transition">
+        <i data-lucide="table-2" class="w-3.5 h-3.5"></i>
+        <span>导出 CSV</span>
+      </a>
+      <a x-show="details.length > 0" href="{% url 'web:api_eval_download' 'md' %}"
+         class="px-3 py-2 rounded-xl text-xs font-medium border border-white/15 hover:bg-white/5 gh-text-muted flex items-center gap-1.5 transition">
+        <i data-lucide="file-down" class="w-3.5 h-3.5"></i>
+        <span>导出盲测 .md</span>
+      </a>
+      <button type="button" @click="runEval()" :disabled="running"
+              class="px-5 py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white text-sm font-medium shadow-lg shadow-indigo-500/25 flex items-center gap-2 transition">
+        <i data-lucide="play" class="w-4 h-4" x-show="!running"></i>
+        <i data-lucide="loader-2" class="w-4 h-4 animate-spin" x-show="running" x-cloak></i>
+        <span x-text="running ? '正在执行三策略对照评测…' : '一键运行 A/B 对照评测'"></span>
+      </button>
+    </div>
+  </section>
+
+  <!-- 3 Strategy Definition Cards -->
+  <section class="grid grid-cols-1 md:grid-cols-3 gap-4">
+    <div class="gh-surface rounded-2xl p-4 space-y-2 border-t-2 border-t-slate-400/60">
+      <div class="flex items-center justify-between">
+        <span class="font-mono text-xs font-semibold gh-text-muted">组 1 · Baseline</span>
+        <span class="font-mono text-[11px] px-2 py-0.5 rounded bg-white/5 gh-text-subtle">single_model_one_shot</span>
+      </div>
+      <div class="text-sm font-semibold">单模型一次性直出</div>
+      <p class="text-xs gh-text-muted">单个模型在一次调用内直接输出完整报告，成本最低但容易遗漏跨维度冲突或过早折中。</p>
+      <div x-show="summaryByStrategy('single_model_one_shot')" class="pt-2 border-t border-white/10 grid grid-cols-3 gap-2 font-mono text-center">
+        <div>
+          <div class="text-base font-bold" x-text="summaryByStrategy('single_model_one_shot')?.avgRisks"></div>
+          <div class="text-[10px] gh-text-subtle">平均风险数</div>
+        </div>
+        <div>
+          <div class="text-base font-bold" x-text="summaryByStrategy('single_model_one_shot')?.avgDisagreements"></div>
+          <div class="text-[10px] gh-text-subtle">分歧保留数</div>
+        </div>
+        <div>
+          <div class="text-base font-bold text-emerald-300" x-text="(summaryByStrategy('single_model_one_shot')?.avgCiteAcc || 0) + '%'"></div>
+          <div class="text-[10px] gh-text-subtle">引用准确率</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="gh-surface rounded-2xl p-4 space-y-2 border-t-2 border-t-cyan-400">
+      <div class="flex items-center justify-between">
+        <span class="font-mono text-xs font-semibold text-cyan-300">组 2 · DGX Spark 省显存</span>
+        <span class="font-mono text-[11px] px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-300">single_model_multi_role</span>
+      </div>
+      <div class="text-sm font-semibold">单模型三角色分治</div>
+      <p class="text-xs gh-text-muted">单台 DGX Spark 本地 Qwen 分别扮演玩法/可行性/裁判，兼顾单卡显存预算与对抗性视角。</p>
+      <div x-show="summaryByStrategy('single_model_multi_role')" class="pt-2 border-t border-white/10 grid grid-cols-3 gap-2 font-mono text-center">
+        <div>
+          <div class="text-base font-bold text-cyan-300" x-text="summaryByStrategy('single_model_multi_role')?.avgRisks"></div>
+          <div class="text-[10px] gh-text-subtle">平均风险数</div>
+        </div>
+        <div>
+          <div class="text-base font-bold text-cyan-300" x-text="summaryByStrategy('single_model_multi_role')?.avgDisagreements"></div>
+          <div class="text-[10px] gh-text-subtle">分歧保留数</div>
+        </div>
+        <div>
+          <div class="text-base font-bold text-emerald-300" x-text="(summaryByStrategy('single_model_multi_role')?.avgCiteAcc || 0) + '%'"></div>
+          <div class="text-[10px] gh-text-subtle">引用准确率</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="gh-surface rounded-2xl p-4 space-y-2 border-t-2 border-t-violet-400">
+      <div class="flex items-center justify-between">
+        <span class="font-mono text-xs font-semibold text-violet-300">组 3 · GameHelper 完整版</span>
+        <span class="font-mono text-[11px] px-2 py-0.5 rounded bg-violet-500/10 text-violet-300">multi_model_parallel</span>
+      </div>
+      <div class="text-sm font-semibold">异构双模型并行 + 裁判汇总</div>
+      <p class="text-xs gh-text-muted">不同模型并行独立审查核心玩法与制作可行性，裁判节点强制保留分歧并输出可量化原型切片。</p>
+      <div x-show="summaryByStrategy('multi_model_parallel')" class="pt-2 border-t border-white/10 grid grid-cols-3 gap-2 font-mono text-center">
+        <div>
+          <div class="text-base font-bold text-violet-300" x-text="summaryByStrategy('multi_model_parallel')?.avgRisks"></div>
+          <div class="text-[10px] gh-text-subtle">平均风险数</div>
+        </div>
+        <div>
+          <div class="text-base font-bold text-violet-300" x-text="summaryByStrategy('multi_model_parallel')?.avgDisagreements"></div>
+          <div class="text-[10px] gh-text-subtle">分歧保留数</div>
+        </div>
+        <div>
+          <div class="text-base font-bold text-emerald-300" x-text="(summaryByStrategy('multi_model_parallel')?.avgCiteAcc || 0) + '%'"></div>
+          <div class="text-[10px] gh-text-subtle">引用准确率</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Interactive Side-by-Side Blind Comparison Matrix -->
+  <section x-show="details.length > 0" class="gh-surface rounded-2xl overflow-hidden gh-fade-in">
+    <div class="px-5 py-4 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2">
+        <i data-lucide="columns-3" class="w-4 h-4 text-indigo-400"></i>
+        <h2 class="text-sm font-semibold">同案例三策略并排盲测对照视图</h2>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <template x-for="fname in uniqueCaseFiles()" :key="fname">
+          <button type="button" @click="selectedCase = fname"
+                  class="px-3 py-1 rounded-lg font-mono text-xs transition"
+                  :class="selectedCase === fname ? 'bg-indigo-500 text-white' : 'bg-white/5 gh-text-muted hover:bg-white/10'"
+                  x-text="fname"></button>
+        </template>
+      </div>
+    </div>
+
+    <div class="p-5 grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <template x-for="rec in recordsForSelectedCase()" :key="rec.strategy">
+        <div class="gh-surface-2 rounded-xl p-4 space-y-3.5 flex flex-col justify-between border"
+             :class="rec.strategy === 'multi_model_parallel' ? 'border-violet-500/40' : (rec.strategy === 'single_model_multi_role' ? 'border-cyan-500/35' : 'border-white/10')">
+          <div class="space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-mono text-xs font-semibold"
+                    :class="rec.strategy === 'multi_model_parallel' ? 'text-violet-300' : (rec.strategy === 'single_model_multi_role' ? 'text-cyan-300' : 'gh-text-muted')"
+                    x-text="rec.strategy"></span>
+              <span class="font-mono text-[11px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30"
+                    x-text="rec.metric.verdict"></span>
+            </div>
+
+            <!-- Visual Metric Bars -->
+            <div class="grid grid-cols-3 gap-2 font-mono text-[11px] p-2.5 rounded-lg bg-black/20">
+              <div>
+                <div class="gh-text-subtle">风险 / Blocker</div>
+                <div class="text-sm font-bold"><span x-text="rec.metric.risk_count"></span> / <span class="text-rose-400" x-text="rec.metric.blocker_count"></span></div>
+              </div>
+              <div>
+                <div class="gh-text-subtle">分歧数</div>
+                <div class="text-sm font-bold text-violet-300" x-text="rec.metric.disagreement_count"></div>
+              </div>
+              <div>
+                <div class="gh-text-subtle">引用准确</div>
+                <div class="text-sm font-bold text-emerald-300" x-text="rec.metric.section_accuracy_pct + '%'"></div>
+              </div>
+            </div>
+
+            <!-- Top Risks Preview -->
+            <div class="space-y-1.5">
+              <div class="text-[11px] font-mono gh-text-subtle">检出关键风险</div>
+              <template x-for="r in (rec.report.open_risks || []).slice(0, 4)" :key="r.risk_id">
+                <div class="text-xs flex items-start gap-1.5">
+                  <span class="font-mono shrink-0 px-1 rounded text-[10px]"
+                        :class="r.severity === 'blocker' ? 'bg-rose-500/20 text-rose-300' : 'bg-amber-500/20 text-amber-300'"
+                        x-text="r.risk_id"></span>
+                  <span class="gh-text-muted line-clamp-2" x-text="r.title"></span>
+                </div>
+              </template>
+            </div>
+
+            <!-- Disagreements Preview -->
+            <div class="space-y-1 pt-2 border-t border-white/10">
+              <div class="text-[11px] font-mono gh-text-subtle">保留分歧议题</div>
+              <template x-for="(d, idx) in (rec.report.disagreements || [])" :key="idx">
+                <div class="text-xs text-indigo-300/90">• <span x-text="d.topic"></span></div>
+              </template>
+            </div>
+          </div>
+
+          <div class="pt-3 border-t border-white/10 flex items-center justify-between text-[11px] font-mono gh-text-subtle">
+            <span>原型工期：<strong class="text-emerald-300" x-text="rec.metric.prototype_days + ' 天'"></strong></span>
+            <span>验收条数：<strong x-text="rec.metric.acceptance_criteria_count"></strong></span>
+            <span x-text="rec.metric.latency_ms + 'ms'"></span>
+          </div>
+        </div>
+      </template>
+    </div>
+  </section>
+
+  <!-- Empty state before first run -->
+  <section x-show="details.length === 0" class="gh-surface rounded-2xl p-10 text-center space-y-3">
+    <div class="w-12 h-12 mx-auto rounded-2xl bg-violet-500/15 border border-violet-500/30 flex items-center justify-center text-violet-300">
+      <i data-lucide="flask-conical" class="w-6 h-6"></i>
+    </div>
+    <h3 class="text-base font-semibold">点击右上角「一键运行 A/B 对照评测」开始实验</h3>
+    <p class="text-xs gh-text-muted max-w-md mx-auto">
+      将自动扫描 <code class="font-mono">tests/sample_gdds/</code> 下的 {{ sample_cases|length }} 份策划案并执行三组策略对比。
+    </p>
+  </section>
+
+</div>
+
+<script id="gh-eval-details" type="application/json">{{ existing_details_json|safe }}</script>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+function evalLabApp() {
+  const initialDetails = JSON.parse(document.getElementById('gh-eval-details').textContent || '[]');
+  return {
+    details: initialDetails,
+    running: false,
+    selectedCase: initialDetails.length ? initialDetails[0].case_file : '',
+
+    init() {
+      this.$nextTick(() => lucide.createIcons());
+    },
+
+    uniqueCaseFiles() {
+      return [...new Set(this.details.map(d => d.case_file))];
+    },
+
+    recordsForSelectedCase() {
+      const target = this.selectedCase || this.uniqueCaseFiles()[0];
+      return this.details.filter(d => d.case_file === target);
+    },
+
+    summaryByStrategy(strat) {
+      const rows = this.details.filter(d => d.strategy === strat);
+      if (!rows.length) return null;
+      const avg = (fn) => (rows.reduce((s, r) => s + fn(r), 0) / rows.length).toFixed(1);
+      return {
+        avgRisks: avg(r => r.metric.risk_count),
+        avgDisagreements: avg(r => r.metric.disagreement_count),
+        avgCiteAcc: avg(r => r.metric.section_accuracy_pct),
+      };
+    },
+
+    async runEval() {
+      this.running = true;
+      try {
+        const resp = await fetch('/api/eval/run/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || '评测执行失败');
+        this.details = data.details || [];
+        const files = this.uniqueCaseFiles();
+        if (files.length && !files.includes(this.selectedCase)) {
+          this.selectedCase = files[0];
+        }
+        notifyToast(`A/B 评测完成！共评估 ${data.cases_evaluated} 份策划案（${data.runs_total} 次运行）`);
+        this.$nextTick(() => lucide.createIcons());
+      } catch (err) {
+        notifyToast(err.message, 'error');
+      } finally {
+        this.running = false;
+      }
+    }
+  };
+}
+</script>
+{% endblock %}

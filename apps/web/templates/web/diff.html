@@ -1,0 +1,302 @@
+{% extends "web/base.html" %}
+
+{% block title %}{{ project.title }} · 改稿复评 Diff · GameHelper{% endblock %}
+
+{% block content %}
+<div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-6 space-y-5"
+     x-data="diffApp()" x-init="init()">
+
+  <!-- Top Breadcrumb & Navigation -->
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-2 text-xs gh-text-muted">
+      <a href="{% url 'web:workspace' %}" class="hover:text-indigo-400 transition flex items-center gap-1">
+        <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+        <span>工作台</span>
+      </a>
+      <span>/</span>
+      <span class="font-medium text-slate-200">{{ project.title }}</span>
+      <span class="font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+        v1 → v{{ primary_version.version_number|default:2 }} 复评 Diff
+      </span>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2 no-print">
+      <button type="button" onclick="window.print()"
+              class="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/5 gh-text-muted transition flex items-center gap-1.5">
+        <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+        <span>打印 / PDF</span>
+      </button>
+      <a href="{% url 'web:api_review_export_diff_md' run.id %}"
+         class="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/5 gh-text-muted transition flex items-center gap-1.5">
+        <i data-lucide="download" class="w-3.5 h-3.5"></i>
+        <span>导出复评 Diff .md</span>
+      </a>
+      {% if previous_run %}
+      <a href="{% url 'web:report' previous_run.id %}"
+         class="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/5 gh-text-muted transition">
+        回看 v1 初评报告
+      </a>
+      {% endif %}
+      <a href="{% url 'web:report' run.id %}"
+         class="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-indigo-500 hover:bg-indigo-400 text-white transition flex items-center gap-1.5">
+        <i data-lucide="file-text" class="w-3.5 h-3.5"></i>
+        <span>查看 v{{ primary_version.version_number|default:2 }} 完整报告与原型任务单</span>
+      </a>
+    </div>
+  </div>
+
+  <!-- Project Version Evolution Timeline -->
+  {% if project_runs|length > 1 %}
+  <div class="flex items-center gap-2 overflow-x-auto pb-1 text-xs font-mono no-print">
+    <span class="gh-text-subtle shrink-0">版本演进：</span>
+    {% for pr in project_runs %}
+      {% if not forloop.first %}<i data-lucide="chevron-right" class="w-3.5 h-3.5 gh-text-subtle shrink-0"></i>{% endif %}
+      <a href="{% if pr.re_review_diff %}{% url 'web:diff' pr.id %}{% else %}{% url 'web:report' pr.id %}{% endif %}"
+         class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition {% if pr.id == run.id %}bg-emerald-500/20 border-emerald-500/50 text-emerald-300 font-semibold{% else %}bg-white/5 border-white/10 gh-text-muted hover:bg-white/10{% endif %}">
+        <span>Run #{{ pr.id }}</span>
+        <span class="opacity-70">{% if pr.re_review_diff %}复评 Diff{% else %}初评{% endif %}</span>
+      </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <!-- Resolution Summary & Segmented Progress Bar -->
+  <section data-tour="diff-summary" class="gh-surface gh-accent-top rounded-2xl p-5 sm:p-6 space-y-4 overflow-hidden">
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div class="space-y-1.5">
+        <div class="flex flex-wrap items-center gap-2.5">
+          {% if diff.ready_for_prototype %}
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300">
+            <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+            READY FOR PROTOTYPE · 可进入最小原型开发
+          </span>
+          {% else %}
+          <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-amber-500/15 border border-amber-500/40 text-amber-300">
+            <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i>
+            STILL BLOCKED · 仍有关键风险待收口
+          </span>
+          {% endif %}
+          {% if citation_stats.total %}
+          <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-white/5 border border-white/10 gh-text-muted">
+            引用锚定核验 {{ citation_stats.section_accuracy }}%
+          </span>
+          {% endif %}
+        </div>
+        <h1 class="text-base sm:text-lg font-semibold leading-snug">
+          {{ diff.summary|default:"已完成改稿复评逐条风险追踪。" }}
+        </h1>
+      </div>
+
+      <!-- Numeric Counters -->
+      <div class="flex items-center gap-3 font-mono text-xs shrink-0">
+        <div class="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-center">
+          <div class="text-lg font-bold text-emerald-300 tabular-nums">{{ resolved_count }}</div>
+          <div class="text-[10px] text-emerald-300/80">已解决</div>
+        </div>
+        <div class="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/25 text-center">
+          <div class="text-lg font-bold text-amber-300 tabular-nums">{{ partial_count }}</div>
+          <div class="text-[10px] text-amber-300/80">部分缓解</div>
+        </div>
+        <div class="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/25 text-center">
+          <div class="text-lg font-bold text-rose-300 tabular-nums">{{ open_count }}</div>
+          <div class="text-[10px] text-rose-300/80">仍未解决</div>
+        </div>
+        <div class="px-3 py-2 rounded-xl bg-indigo-500/10 border border-indigo-500/25 text-center">
+          <div class="text-lg font-bold text-indigo-300 tabular-nums">{{ new_risks_count }}</div>
+          <div class="text-[10px] text-indigo-300/80">新增风险</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Color Segmented Progress Bar -->
+    <div class="space-y-1.5">
+      <div class="h-3 w-full rounded-full overflow-hidden flex bg-white/5 border border-white/10">
+        {% if resolved_pct > 0 %}
+        <div class="bg-emerald-500 h-full transition-all" style="width: {{ resolved_pct }}%" title="已解决 {{ resolved_count }}"></div>
+        {% endif %}
+        {% if partial_pct > 0 %}
+        <div class="bg-amber-400 h-full transition-all" style="width: {{ partial_pct }}%" title="部分缓解 {{ partial_count }}"></div>
+        {% endif %}
+        {% if open_pct > 0 %}
+        <div class="bg-rose-500 h-full transition-all" style="width: {{ open_pct }}%" title="仍未解决 {{ open_count }}"></div>
+        {% endif %}
+      </div>
+      <div class="flex items-center justify-between text-[11px] font-mono gh-text-subtle">
+        <span>风险销项进度：已解决 {{ resolved_count }} / 部分缓解 {{ partial_count }} / 仍未解决 {{ open_count }}</span>
+        <span>v1 遗留风险共 {{ diff.tracked_risks|length }} 条</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 65% Transition Cards | 35% Anchored v2 Source Drawer -->
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+    <!-- LEFT 65% (8 cols): Status Transition Cards -->
+    <div data-tour="diff-cards" class="lg:col-span-8 space-y-5">
+      <div class="space-y-3">
+        <h2 class="text-sm font-semibold flex items-center gap-2">
+          <i data-lucide="git-pull-request-arrow" class="w-4 h-4 text-emerald-400"></i>
+          <span>v1 风险逐条销项流转明细</span>
+        </h2>
+
+        {% for item in diff.tracked_risks %}
+        <div class="gh-surface rounded-2xl p-4 sm:p-5 space-y-3">
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+            <!-- Left: v1 Original Risk -->
+            <div class="md:col-span-5 space-y-1.5">
+              <div class="flex items-center gap-2">
+                <span class="font-mono text-xs font-semibold px-2 py-0.5 rounded bg-white/10">{{ item.risk_id }}</span>
+                <span class="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded
+                      {% if item.original_severity == 'blocker' %}bg-rose-500/15 text-rose-300 border border-rose-500/30
+                      {% elif item.original_severity == 'high' %}bg-amber-500/15 text-amber-300 border border-amber-500/30
+                      {% else %}bg-sky-500/15 text-sky-300 border border-sky-500/30{% endif %}">
+                  v1: {{ item.original_severity|default:"high" }}
+                </span>
+              </div>
+              <div class="text-sm font-medium leading-snug {% if item.status == 'resolved' %}line-through opacity-70{% endif %}">
+                {{ item.original_title }}
+              </div>
+            </div>
+
+            <!-- Center: Status Transition Arrow Badge -->
+            <div class="md:col-span-2 flex md:flex-col items-center justify-center gap-1">
+              <i data-lucide="arrow-right" class="w-4 h-4 gh-text-subtle hidden md:block"></i>
+              {% if item.status == 'resolved' %}
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300">
+                  <i data-lucide="check" class="w-3 h-3"></i>
+                  Resolved
+                </span>
+              {% elif item.status == 'partially_addressed' %}
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold bg-amber-500/15 border border-amber-500/40 text-amber-300">
+                  <i data-lucide="minus" class="w-3 h-3"></i>
+                  Partial
+                </span>
+              {% else %}
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold bg-rose-500/15 border border-rose-500/40 text-rose-300">
+                  <i data-lucide="x" class="w-3 h-3"></i>
+                  Still Open
+                </span>
+              {% endif %}
+            </div>
+
+            <!-- Right: v2 Evidence & Citations -->
+            <div class="md:col-span-5 space-y-2 md:border-l md:border-white/10 md:pl-4">
+              <div class="text-[11px] font-mono gh-text-subtle">v{{ primary_version.version_number|default:2 }} 核验依据</div>
+              <p class="text-xs sm:text-sm gh-text-muted leading-relaxed">{{ item.evidence_from_new_version }}</p>
+              {% if item.citations %}
+              <div class="flex flex-wrap gap-1.5 pt-0.5">
+                {% for cit in item.citations %}
+                <button type="button"
+                        @click="jumpToSection('{{ cit.section_id|escapejs }}')"
+                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 transition">
+                  <span class="font-mono font-semibold">[{{ cit.section_id }}]</span>
+                  <span class="max-w-[180px] truncate opacity-90">“{{ cit.quote }}”</span>
+                </button>
+                {% endfor %}
+              </div>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <!-- Newly Introduced Risks -->
+      {% if diff.newly_introduced_risks %}
+      <div class="space-y-3 pt-2">
+        <h2 class="text-sm font-semibold flex items-center gap-2 text-indigo-300">
+          <i data-lucide="sparkles" class="w-4 h-4"></i>
+          <span>改稿后新引入的风险项 (New)</span>
+        </h2>
+        {% for risk in diff.newly_introduced_risks %}
+        <div class="gh-surface rounded-xl p-4 border-l-4 border-l-indigo-400 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="font-mono text-xs px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300">{{ risk.risk_id }}</span>
+              <span class="text-sm font-semibold">{{ risk.title }}</span>
+            </div>
+            <span class="text-[10px] font-mono uppercase px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300">{{ risk.severity }}</span>
+          </div>
+          <p class="text-xs sm:text-sm gh-text-muted">{{ risk.analysis }}</p>
+          {% if risk.citations %}
+          <div class="flex flex-wrap gap-1.5">
+            {% for cit in risk.citations %}
+            <button type="button"
+                    @click="jumpToSection('{{ cit.section_id|escapejs }}')"
+                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 transition">
+              <span class="font-mono font-semibold">[{{ cit.section_id }}]</span>
+              <span class="max-w-[220px] truncate">“{{ cit.quote }}”</span>
+            </button>
+            {% endfor %}
+          </div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- RIGHT 35% (4 cols): Fixed Sticky v2 Source Drawer -->
+    <aside class="lg:col-span-4 lg:sticky lg:top-20">
+      <div class="gh-surface rounded-2xl overflow-hidden flex flex-col max-h-[calc(100vh-6.5rem)]">
+        <div class="px-4 py-3.5 border-b border-white/10 flex items-center justify-between">
+          <div class="flex items-center gap-2 text-sm font-semibold">
+            <i data-lucide="file-check-2" class="w-4 h-4 text-emerald-400"></i>
+            <span>v{{ primary_version.version_number|default:2 }} 改稿原文溯源</span>
+          </div>
+          <span class="text-[11px] font-mono gh-text-subtle"
+                x-text="activeVersion().anchored_sections.length + ' 个锚点'"></span>
+        </div>
+
+        <div class="p-3.5 overflow-y-auto space-y-3 flex-1">
+          <template x-for="sec in activeVersion().anchored_sections" :key="sec.id">
+            <div :id="'diff-anchor-' + sec.id"
+                 class="rounded-xl p-3.5 gh-surface-2 border border-white/10 transition-all space-y-1.5"
+                 :class="highlightedId === sec.id ? 'anchor-highlighted' : ''">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300"
+                      x-text="'[' + sec.id + ']'"></span>
+                <span class="text-xs font-medium truncate gh-text-muted" x-text="sec.heading"></span>
+              </div>
+              <p class="text-xs leading-relaxed whitespace-pre-wrap gh-text-muted" x-text="sec.text"></p>
+            </div>
+          </template>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script id="gh-diff-versions" type="application/json">{{ versions_json|safe }}</script>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+function diffApp() {
+  const versions = JSON.parse(document.getElementById('gh-diff-versions').textContent || '[]');
+  return {
+    versions,
+    highlightedId: '',
+    timer: null,
+    init() {
+      this.$nextTick(() => lucide.createIcons());
+    },
+    activeVersion() {
+      return this.versions[0] || { anchored_sections: [] };
+    },
+    jumpToSection(secId) {
+      const el = document.getElementById('diff-anchor-' + secId);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        this.highlightedId = '';
+        this.$nextTick(() => {
+          this.highlightedId = secId;
+          clearTimeout(this.timer);
+          this.timer = setTimeout(() => { this.highlightedId = ''; }, 2300);
+        });
+      }
+    }
+  };
+}
+</script>
+{% endblock %}

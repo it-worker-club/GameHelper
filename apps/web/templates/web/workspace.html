@@ -1,0 +1,966 @@
+{% extends "web/base.html" %}
+
+{% block title %}立项工作台 · GameHelper{% endblock %}
+
+{% block content %}
+<div class="max-w-[1280px] mx-auto px-4 sm:px-6 py-7 space-y-6"
+     x-data="workspaceApp()" x-init="init()">
+
+  <!-- Compact Hero Strip -->
+  <section class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-white/10">
+    <div class="space-y-1.5">
+      <div class="flex flex-wrap items-center gap-2.5">
+        <h1 class="text-xl sm:text-2xl font-semibold tracking-tight">
+          独立游戏立项评审与<span class="gh-gradient-text">最小原型收敛</span>
+        </h1>
+        {% if not has_live_llm %}
+        <span class="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 text-amber-300">
+          内置演示引擎 · 配置 Key 即切真模型
+        </span>
+        {% else %}
+        <span class="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">
+          双视角真实推理已就绪
+        </span>
+        {% endif %}
+      </div>
+      <p class="text-sm gh-text-muted">
+        不做万字策划案扩写。编码前先用双视角 Agent 帮你裁决：<strong class="text-indigo-400 font-medium">选哪个</strong> · <strong class="text-amber-400 font-medium">砍什么</strong> · <strong class="text-emerald-400 font-medium">怎么验</strong>。按 <kbd class="font-mono text-[11px] px-1.5 py-0.2 rounded bg-white/10 border border-white/10">⌘K</kbd> 随时唤起命令面板。
+      </p>
+    </div>
+
+    <!-- Quick Demo Pills -->
+    <div data-tour="demo-pills" class="flex flex-wrap items-center gap-2 p-1 rounded-xl">
+      <button @click="loadDemo('magic-sharehouse-v1')"
+              class="px-3 py-1.5 rounded-xl text-xs font-medium gh-surface gh-card-interactive flex items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+        <span>《魔法合租屋》v1 初评</span>
+      </button>
+      <button @click="loadDemo('magic-sharehouse-v2')"
+              class="px-3 py-1.5 rounded-xl text-xs font-medium gh-surface gh-card-interactive flex items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        <span>v1 → v2 复评 Diff</span>
+      </button>
+      <button @click="loadDemo('compare-three-ideas')"
+              class="px-3 py-1.5 rounded-xl text-xs font-medium gh-surface gh-card-interactive flex items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full bg-violet-400"></span>
+        <span>三候选横向 PK</span>
+      </button>
+    </div>
+  </section>
+
+  <!-- Collapsible Quick-Start 3-Step Onboarding Strip -->
+  <section x-show="!pipeline.active && showQuickGuide" x-cloak
+           class="gh-surface rounded-2xl p-4 sm:p-5 border-indigo-500/25 space-y-3.5">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2 text-xs sm:text-sm font-semibold">
+        <i data-lucide="compass" class="w-4 h-4 text-indigo-400"></i>
+        <span>第一次使用？3 步走完独立游戏立项收敛闭环</span>
+      </div>
+      <div class="flex items-center gap-2 text-xs">
+        <button type="button" @click="window.dispatchEvent(new CustomEvent('gh-start-tour'))"
+                class="px-2.5 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/35 text-indigo-300 font-medium transition flex items-center gap-1">
+          <i data-lucide="play-circle" class="w-3.5 h-3.5"></i>
+          <span>交互式分步导览</span>
+        </button>
+        <button type="button" @click="dismissQuickGuide()" title="收起指引条"
+                class="p-1 rounded-lg hover:bg-white/10 gh-text-subtle">
+          <i data-lucide="x" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+      <div class="rounded-xl p-3 gh-surface-2 flex items-start gap-2.5">
+        <span class="w-5 h-5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 font-mono text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">1</span>
+        <div>
+          <div class="font-medium">填硬约束 &amp; 贴创意/策划案</div>
+          <div class="gh-text-muted mt-0.5">简短创意会触发 3~4 个追问；详细策划案自动切分 <code class="font-mono">[SEC-01]</code> 锚点，也可切到「多候选对比」让 2~3 个点子同场 PK。</div>
+        </div>
+      </div>
+      <div class="rounded-xl p-3 gh-surface-2 flex items-start gap-2.5">
+        <span class="w-5 h-5 rounded-full bg-violet-500/20 text-violet-300 border border-violet-500/40 font-mono text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">2</span>
+        <div>
+          <div class="font-medium">看双视角裁决 &amp; 原文溯源</div>
+          <div class="gh-text-muted mt-0.5">玩法模型 || 可行性模型并行评审，输出首版删减清单、分歧擂台与可量化原型任务单；点击 <code class="font-mono">[SEC-XX]</code> 直接定位原文。</div>
+        </div>
+      </div>
+      <div class="rounded-xl p-3 gh-surface-2 flex items-start gap-2.5">
+        <span class="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-mono text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">3</span>
+        <div>
+          <div class="font-medium">按建议改稿 &amp; 提交 v2 复评</div>
+          <div class="gh-text-muted mt-0.5">在报告页点「提交改稿复评 (v2)」，系统自动对照 v1 风险清单生成逐条销项 Diff（已解决 / 部分缓解 / 仍未解决）。</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Workspace Composer Card (hidden when live pipeline is running) -->
+  <section x-show="!pipeline.active" class="gh-surface gh-accent-top rounded-2xl p-5 sm:p-6 space-y-5">
+
+    <!-- Top Row: Segmented Mode Switcher + Project Title -->
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <!-- Segmented Control -->
+      <div class="inline-flex p-1 rounded-xl gh-surface-2 self-start">
+        <button type="button"
+                @click="mode = 'single'"
+                class="px-3.5 py-1.5 rounded-lg text-sm font-medium transition flex items-center gap-2"
+                :class="mode === 'single' ? 'bg-indigo-500 text-white shadow' : 'gh-text-muted hover:text-slate-200'">
+          <i data-lucide="file-search" class="w-4 h-4"></i>
+          <span>单方案深评</span>
+        </button>
+        <button type="button"
+                @click="mode = 'compare'; ensureTwoCandidates()"
+                class="px-3.5 py-1.5 rounded-lg text-sm font-medium transition flex items-center gap-2"
+                :class="mode === 'compare' ? 'bg-indigo-500 text-white shadow' : 'gh-text-muted hover:text-slate-200'">
+          <i data-lucide="git-compare" class="w-4 h-4"></i>
+          <span>多候选横向对比 (2~3 个)</span>
+        </button>
+      </div>
+
+      <!-- Fill Sample Button -->
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <button type="button" @click="fillSamplePitch()"
+                class="px-2.5 py-1.5 rounded-lg border border-white/10 hover:bg-white/5 gh-text-muted transition">
+          填入一句话创意示例
+        </button>
+        <button type="button" @click="fillSampleGDD()"
+                class="px-2.5 py-1.5 rounded-lg border border-white/10 hover:bg-white/5 gh-text-muted transition">
+          填入完整策划案示例
+        </button>
+        <button type="button" @click="fillSampleCompare()"
+                class="px-2.5 py-1.5 rounded-lg border border-violet-500/30 text-violet-300 hover:bg-violet-500/10 transition">
+          填入三候选 PK 示例
+        </button>
+      </div>
+    </div>
+
+    <!-- Hard Constraints Pill Bar -->
+    <div data-tour="constraints-bar" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 p-3.5 rounded-xl gh-surface-2">
+      <div class="lg:col-span-4 flex items-center gap-2.5 px-3 py-2 rounded-lg gh-input">
+        <i data-lucide="folder-kanban" class="w-4 h-4 text-indigo-400 shrink-0"></i>
+        <input type="text" x-model="projectTitle"
+               placeholder="项目名称（如：魔法合租屋）"
+               class="w-full bg-transparent text-sm focus:outline-none" />
+      </div>
+
+      <div class="lg:col-span-2 flex items-center gap-2 px-3 py-2 rounded-lg gh-input">
+        <i data-lucide="users" class="w-4 h-4 text-violet-400 shrink-0"></i>
+        <input type="number" min="1" max="50" x-model.number="teamSize"
+               class="w-full bg-transparent text-sm font-mono tabular-nums focus:outline-none" />
+        <span class="text-xs gh-text-subtle shrink-0">人</span>
+      </div>
+
+      <div class="lg:col-span-2 flex items-center gap-2 px-3 py-2 rounded-lg gh-input">
+        <i data-lucide="clock" class="w-4 h-4 text-cyan-400 shrink-0"></i>
+        <input type="number" min="1" max="365" x-model.number="devDays"
+               class="w-full bg-transparent text-sm font-mono tabular-nums focus:outline-none" />
+        <span class="text-xs gh-text-subtle shrink-0">天工期</span>
+      </div>
+
+      <div class="lg:col-span-2 flex items-center gap-2 px-3 py-2 rounded-lg gh-input">
+        <i data-lucide="monitor" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+        <input type="text" x-model="targetPlatform"
+               placeholder="目标平台"
+               class="w-full bg-transparent text-sm focus:outline-none" />
+      </div>
+
+      <div class="lg:col-span-2 flex items-center gap-2 px-3 py-2 rounded-lg gh-input">
+        <i data-lucide="shield-alert" class="w-4 h-4 text-amber-400 shrink-0"></i>
+        <input type="text" x-model="extraConstraints"
+               placeholder="无美术/单卡本地..."
+               class="w-full bg-transparent text-sm focus:outline-none" />
+      </div>
+    </div>
+
+    <!-- Single Proposal Input -->
+    <div data-tour="editor-area" x-show="mode === 'single'" class="space-y-2.5">
+      <div class="flex items-center justify-between text-xs">
+        <div class="flex items-center gap-2">
+          <span class="font-medium text-sm">策划案或一句话创意</span>
+          <span class="font-mono px-2 py-0.5 rounded bg-white/5 border border-white/10 gh-text-muted"
+                x-text="detectedSingleSummary()"></span>
+        </div>
+        <label class="cursor-pointer px-2.5 py-1 rounded-lg border border-white/10 hover:bg-white/5 gh-text-muted flex items-center gap-1.5 transition">
+          <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+          <span>导入 .md / .txt</span>
+          <input type="file" accept=".md,.txt,.markdown" class="hidden" @change="handleFileUpload($event, null)" />
+        </label>
+      </div>
+      <textarea x-model="singleContent" rows="11"
+                placeholder="输入一句话创意（例如：做一个有记忆的魔法合租经营游戏，玩家作为房东管理租客夜间冲突），或直接粘贴完整 Markdown 策划案（支持按标题自动切分 [SEC-01] 原文锚点）..."
+                class="w-full rounded-xl p-4 text-sm leading-relaxed font-mono gh-input resize-y"></textarea>
+    </div>
+
+    <!-- Multi-Candidate Compare Input -->
+    <div x-show="mode === 'compare'" x-cloak class="space-y-3">
+      <div class="flex items-center justify-between">
+        <div class="text-xs gh-text-muted">
+          将在完全相同的团队规模（<span class="font-mono" x-text="teamSize"></span>人）与工期（<span class="font-mono" x-text="devDays"></span>天）硬约束下横向 PK 并排序。
+        </div>
+        <button type="button" x-show="candidates.length < 3"
+                @click="candidates.push({ name: '候选方案 ' + (candidates.length + 1), content: '' })"
+                class="px-2.5 py-1 rounded-lg text-xs border border-indigo-500/40 text-indigo-400 hover:bg-indigo-500/10 flex items-center gap-1 transition">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+          <span>添加第 3 个候选</span>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <template x-for="(cand, idx) in candidates" :key="idx">
+          <div class="gh-surface-2 rounded-xl p-3.5 space-y-2.5 flex flex-col">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 flex-1">
+                <span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-400" x-text="'#' + (idx + 1)"></span>
+                <input type="text" x-model="cand.name" placeholder="候选题材名"
+                       class="w-full bg-transparent text-sm font-medium focus:outline-none border-b border-transparent focus:border-indigo-500/60 pb-0.5" />
+              </div>
+              <div class="flex items-center gap-1">
+                <label title="导入 .md/.txt" class="cursor-pointer p-1 rounded hover:bg-white/10 gh-text-subtle">
+                  <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                  <input type="file" accept=".md,.txt,.markdown" class="hidden" @change="handleFileUpload($event, idx)" />
+                </label>
+                <button type="button" x-show="candidates.length > 2" @click="candidates.splice(idx, 1)"
+                        class="p-1 rounded hover:bg-white/10 gh-text-subtle">
+                  <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+            <textarea x-model="cand.content" rows="9"
+                      placeholder="粘贴该候选的一句话创意或策划案要点..."
+                      class="w-full rounded-lg p-3 text-xs leading-relaxed font-mono gh-input resize-y flex-1"></textarea>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- Collapsible Model Routing Bar -->
+    <div x-show="showModelPicker" x-cloak class="rounded-xl p-4 gh-surface-2 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span class="font-semibold flex items-center gap-1.5">
+          <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-indigo-400"></i>
+          自定义并行评审模型组合（留空则按环境自动路由）
+        </span>
+        <div class="flex items-center gap-2 font-mono">
+          <label class="flex items-center gap-1.5 cursor-pointer">
+            <input type="radio" value="multi_model" x-model="evalTag" class="accent-indigo-500" />
+            <span>异构双模型</span>
+          </label>
+          <label class="flex items-center gap-1.5 cursor-pointer">
+            <input type="radio" value="single_model_multi_role" x-model="evalTag" class="accent-indigo-500" />
+            <span>单模型多角色 (DGX Spark 省显存)</span>
+          </label>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+        <div class="space-y-1">
+          <label class="text-violet-300 font-medium">Reviewer A · 核心玩法</label>
+          <select x-model="gameplayModelId" class="w-full rounded-lg px-2.5 py-1.5 gh-input">
+            <option value="">自动路由（BYOK &gt; 我的私钥 &gt; 平台默认）</option>
+            {% if user_profiles %}
+            <optgroup label="我的云端加密私钥">
+              {% for up in user_profiles %}
+              <option value="user:{{ up.id }}">🔒 {{ up.name }} ({{ up.model_name }})</option>
+              {% endfor %}
+            </optgroup>
+            {% endif %}
+            <optgroup label="平台公共算力池">
+              {% for p in profiles %}
+              <option value="sys:{{ p.id }}">{{ p.name }} ({{ p.model_name }})</option>
+              {% endfor %}
+            </optgroup>
+          </select>
+        </div>
+        <div class="space-y-1">
+          <label class="text-cyan-300 font-medium">Reviewer B · 制作可行性</label>
+          <select x-model="feasibilityModelId" class="w-full rounded-lg px-2.5 py-1.5 gh-input">
+            <option value="">自动路由（BYOK &gt; 我的私钥 &gt; 平台默认）</option>
+            {% if user_profiles %}
+            <optgroup label="我的云端加密私钥">
+              {% for up in user_profiles %}
+              <option value="user:{{ up.id }}">🔒 {{ up.name }} ({{ up.model_name }})</option>
+              {% endfor %}
+            </optgroup>
+            {% endif %}
+            <optgroup label="平台公共算力池">
+              {% for p in profiles %}
+              <option value="sys:{{ p.id }}">{{ p.name }} ({{ p.model_name }})</option>
+              {% endfor %}
+            </optgroup>
+          </select>
+        </div>
+        <div class="space-y-1">
+          <label class="text-indigo-300 font-medium">Synthesizer · 裁判汇总</label>
+          <select x-model="synthesizerModelId" class="w-full rounded-lg px-2.5 py-1.5 gh-input">
+            <option value="">自动路由（BYOK &gt; 我的私钥 &gt; 平台默认）</option>
+            {% if user_profiles %}
+            <optgroup label="我的云端加密私钥">
+              {% for up in user_profiles %}
+              <option value="user:{{ up.id }}">🔒 {{ up.name }} ({{ up.model_name }})</option>
+              {% endfor %}
+            </optgroup>
+            {% endif %}
+            <optgroup label="平台公共算力池">
+              {% for p in profiles %}
+              <option value="sys:{{ p.id }}">{{ p.name }} ({{ p.model_name }})</option>
+              {% endfor %}
+            </optgroup>
+          </select>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10 text-[11px] gh-text-subtle">
+        <span class="flex items-center gap-1.5">
+          <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-400"></i>
+          <span>密钥保护：浏览器 BYOK 仅存本地零落库 · 云端私钥 Fernet (AES+HMAC) 加密且永不回显明文</span>
+        </span>
+        <a href="{% url 'web:models_config' %}#security-architecture" class="text-indigo-400 hover:underline font-mono">查看完整安全说明 →</a>
+      </div>
+    </div>
+
+    <!-- Bottom Action Bar -->
+    <div data-tour="launch-bar" class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-white/10">
+      <div class="flex flex-wrap items-center gap-3 text-xs gh-text-muted">
+        <span class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-violet-400"></span>
+          <span>Reviewer A · 核心玩法</span>
+        </span>
+        <span class="gh-text-subtle">||</span>
+        <span class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+          <span>Reviewer B · 制作可行性</span>
+        </span>
+        <span class="gh-text-subtle">→</span>
+        <span class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full bg-indigo-400"></span>
+          <span>裁判汇总 & 原型任务单</span>
+        </span>
+        <button type="button" @click="showModelPicker = !showModelPicker"
+                class="px-2 py-0.5 rounded border border-white/10 hover:bg-white/5 text-[11px] font-mono transition"
+                :class="showModelPicker ? 'text-indigo-400 border-indigo-500/40' : 'gh-text-subtle'">
+          模型路由 ▾
+        </button>
+      </div>
+
+      <div class="flex items-center gap-2.5">
+        <label class="flex items-center gap-1.5 text-xs gh-text-muted cursor-pointer select-none">
+          <input type="checkbox" x-model="skipClarify" class="rounded accent-indigo-500" />
+          <span>跳过追问直接深评</span>
+        </label>
+        <button type="button" @click="submitWorkflow()" :disabled="submitting"
+                class="px-5 py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white text-sm font-medium shadow-lg shadow-indigo-500/25 transition flex items-center gap-2">
+          <i data-lucide="play" class="w-4 h-4" x-show="!submitting"></i>
+          <i data-lucide="loader-2" class="w-4 h-4 animate-spin" x-show="submitting" x-cloak></i>
+          <span x-text="submitting ? '正在解析与提交…' : '开始立项评审'"></span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Live 3-Step Parallel Agent Pipeline Board (SSE) -->
+  <section x-show="pipeline.active" x-cloak class="gh-surface rounded-2xl p-6 space-y-6 shadow-2xl">
+    <div class="flex items-center justify-between">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="inline-flex h-2.5 w-2.5 rounded-full bg-indigo-400 animate-ping"></span>
+          <h2 class="text-lg font-semibold">双视角并行评审流水线执行中</h2>
+        </div>
+        <p class="text-xs gh-text-muted mt-1" x-text="pipeline.subtitle"></p>
+      </div>
+      <span class="font-mono text-xs px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 gh-text-muted"
+            x-text="'Run #' + (pipeline.runId || '-')"></span>
+    </div>
+
+    <!-- Step 1: Anchoring -->
+    <div class="rounded-xl p-4 gh-surface-2 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-lg flex items-center justify-center"
+             :class="pipeline.step1Done ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' : 'bg-indigo-500/15 text-indigo-400'">
+          <i data-lucide="check" class="w-4 h-4" x-show="pipeline.step1Done"></i>
+          <i data-lucide="loader-2" class="w-4 h-4 animate-spin" x-show="!pipeline.step1Done"></i>
+        </div>
+        <div>
+          <div class="text-sm font-medium">Step 1 · 文档切块与段落锚定</div>
+          <div class="text-xs gh-text-muted" x-text="pipeline.step1Message"></div>
+        </div>
+      </div>
+      <span x-show="pipeline.sectionCount > 0"
+            class="font-mono text-xs px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300"
+            x-text="pipeline.sectionCount + ' 个 [SEC] 锚点'"></span>
+    </div>
+
+    <!-- Step 2: Dual Parallel Reviewer Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <!-- Left: Violet Gameplay Reviewer -->
+      <div class="rounded-xl p-4 border transition-all"
+           :class="pipeline.gameplay.status === 'done'
+             ? 'bg-emerald-500/5 border-emerald-500/35'
+             : (pipeline.gameplay.status === 'running' ? 'bg-violet-500/5 border-violet-400/50 pulse-violet' : 'gh-surface-2 border-white/10')">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-lg bg-violet-500/15 border border-violet-500/30 text-violet-400 flex items-center justify-center">
+              <i data-lucide="gamepad-2" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <div class="text-sm font-semibold text-violet-300">Reviewer A · 核心玩法评审</div>
+              <div class="text-[11px] font-mono gh-text-subtle" x-text="pipeline.gameplay.model || '准备中'"></div>
+            </div>
+          </div>
+          <div>
+            <span x-show="pipeline.gameplay.status === 'done'"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+              <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+              <span x-text="pipeline.gameplay.score + '/10 分'"></span>
+            </span>
+            <span x-show="pipeline.gameplay.status === 'running'"
+                  class="text-xs font-mono text-violet-300 animate-pulse">并行分析中…</span>
+          </div>
+        </div>
+        <p class="text-xs gh-text-muted mt-3">
+          聚焦核心循环、前 3 分钟上手门槛、差异化假设与 AI 行为因果可感知度。
+        </p>
+      </div>
+
+      <!-- Right: Cyan Feasibility Reviewer -->
+      <div class="rounded-xl p-4 border transition-all"
+           :class="pipeline.feasibility.status === 'done'
+             ? 'bg-emerald-500/5 border-emerald-500/35'
+             : (pipeline.feasibility.status === 'running' ? 'bg-cyan-500/5 border-cyan-400/50 pulse-cyan' : 'gh-surface-2 border-white/10')">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-lg bg-cyan-500/15 border border-cyan-500/30 text-cyan-400 flex items-center justify-center">
+              <i data-lucide="cpu" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <div class="text-sm font-semibold text-cyan-300">Reviewer B · 制作可行性评审</div>
+              <div class="text-[11px] font-mono gh-text-subtle" x-text="pipeline.feasibility.model || '准备中'"></div>
+            </div>
+          </div>
+          <div>
+            <span x-show="pipeline.feasibility.status === 'done'"
+                  class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-mono bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+              <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
+              <span x-text="pipeline.feasibility.score + '/10 分'"></span>
+            </span>
+            <span x-show="pipeline.feasibility.status === 'running'"
+                  class="text-xs font-mono text-cyan-300 animate-pulse">核算工期风险…</span>
+          </div>
+        </div>
+        <p class="text-xs gh-text-muted mt-3">
+          聚焦人力与工期爆炸点、LLM 算力延迟与状态同步风险、美术及内容量黑洞。
+        </p>
+      </div>
+    </div>
+
+    <!-- Step 3: Synthesizer -->
+    <div class="rounded-xl p-4 gh-surface-2 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-8 h-8 rounded-lg flex items-center justify-center"
+             :class="pipeline.step3Status === 'done' ? 'bg-emerald-500/15 text-emerald-400' : (pipeline.step3Status === 'running' ? 'bg-indigo-500/15 text-indigo-400' : 'bg-white/5 gh-text-subtle')">
+          <i data-lucide="scale" class="w-4 h-4" x-show="pipeline.step3Status !== 'running'"></i>
+          <i data-lucide="loader-2" class="w-4 h-4 animate-spin" x-show="pipeline.step3Status === 'running'"></i>
+        </div>
+        <div>
+          <div class="text-sm font-medium">Step 3 · 裁判分歧保留、引用核验与最小原型任务单生成</div>
+          <div class="text-xs gh-text-muted" x-text="pipeline.step3Message"></div>
+        </div>
+      </div>
+      <span x-show="pipeline.error" class="text-xs text-rose-400 font-mono" x-text="pipeline.error"></span>
+    </div>
+  </section>
+
+  <!-- Clarification Drawer Modal (Node 1) -->
+  <div x-show="clarify.open" x-cloak
+       class="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
+    <div class="w-full max-w-xl h-full gh-surface border-l border-white/15 p-6 flex flex-col justify-between overflow-y-auto shadow-2xl">
+      <div class="space-y-5">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-400 border border-indigo-500/30">
+              Node 1 · 关键信息澄清
+            </span>
+            <h3 class="text-lg font-semibold mt-2">补充 3~4 个足以翻转结论的关键问题</h3>
+            <p class="text-xs gh-text-muted mt-1" x-text="clarify.reason"></p>
+          </div>
+          <button @click="clarify.open = false; submitting = false" class="p-1.5 rounded-lg hover:bg-white/10 gh-text-muted">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div class="space-y-4">
+          <template x-for="(item, idx) in clarify.qa" :key="idx">
+            <div class="space-y-1.5">
+              <label class="block text-sm font-medium">
+                <span class="font-mono text-indigo-400 mr-1.5" x-text="'Q' + (idx + 1) + '.'"></span>
+                <span x-text="item.q"></span>
+              </label>
+              <textarea x-model="item.a" rows="2"
+                        placeholder="简短回答即可（不填也可留空）..."
+                        class="w-full rounded-lg p-2.5 text-sm gh-input"></textarea>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between gap-3 pt-5 mt-6 border-t border-white/10">
+        <button type="button" @click="proceedAfterClarify(true)"
+                class="px-4 py-2 rounded-lg text-xs font-medium border border-white/15 hover:bg-white/5 gh-text-muted transition">
+          跳过追问，直接评审
+        </button>
+        <button type="button" @click="proceedAfterClarify(false)"
+                class="px-5 py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-sm font-medium shadow-lg shadow-indigo-500/20 transition flex items-center gap-2">
+          <span>提交补充并启动并行评审</span>
+          <i data-lucide="arrow-right" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Recent Reviews History -->
+  <section class="space-y-3 pt-2">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 class="text-sm font-semibold uppercase tracking-wider gh-text-muted flex items-center gap-2">
+        <i data-lucide="history" class="w-4 h-4"></i>
+        <span>最近评审记录</span>
+      </h2>
+      <div class="flex items-center gap-1.5 text-xs">
+        <button type="button" @click="historyFilter = 'all'"
+                class="px-2.5 py-1 rounded-lg transition"
+                :class="historyFilter === 'all' ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/35' : 'bg-white/5 gh-text-muted hover:bg-white/10'">全部</button>
+        <button type="button" @click="historyFilter = 'single'"
+                class="px-2.5 py-1 rounded-lg transition"
+                :class="historyFilter === 'single' ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/35' : 'bg-white/5 gh-text-muted hover:bg-white/10'">单方案</button>
+        <button type="button" @click="historyFilter = 'compare'"
+                class="px-2.5 py-1 rounded-lg transition"
+                :class="historyFilter === 'compare' ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/35' : 'bg-white/5 gh-text-muted hover:bg-white/10'">多候选</button>
+        <button type="button" @click="historyFilter = 'diff'"
+                class="px-2.5 py-1 rounded-lg transition"
+                :class="historyFilter === 'diff' ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/35' : 'bg-white/5 gh-text-muted hover:bg-white/10'">复评 Diff</button>
+      </div>
+    </div>
+
+    {% if recent_runs %}
+    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+      {% for r in recent_runs %}
+      <div x-show="historyFilter === 'all' || (historyFilter === 'diff' && {{ r.re_review_diff|yesno:'true,false' }}) || (historyFilter === 'compare' && '{{ r.project.mode }}' === 'compare') || (historyFilter === 'single' && '{{ r.project.mode }}' === 'single' && !{{ r.re_review_diff|yesno:'true,false' }})"
+           class="gh-surface gh-card-interactive rounded-xl p-4 group flex flex-col justify-between gap-3 relative">
+        <a href="{% if r.re_review_diff %}{% url 'web:diff' r.id %}{% else %}{% url 'web:report' r.id %}{% endif %}" class="space-y-2 block">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-white/5 border border-white/10 gh-text-muted">
+                {% if r.re_review_diff %}v1 → v2 复评{% elif r.project.mode == 'compare' %}多候选对比{% else %}单方案深评{% endif %}
+              </span>
+              {% if r.project.owner_id %}
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">私有</span>
+              {% endif %}
+            </div>
+            {% with verdict=r.final_report.verdict %}
+              {% if verdict == 'go_with_prototype' %}
+                <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">GO PROTOTYPE</span>
+              {% elif verdict == 'cut_scope_first' %}
+                <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300">CUT SCOPE</span>
+              {% elif verdict == 'pivot_or_drop' %}
+                <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300">PIVOT / DROP</span>
+              {% else %}
+                <span class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-white/10 gh-text-muted">{{ r.get_status_display }}</span>
+              {% endif %}
+            {% endwith %}
+          </div>
+          <div class="font-medium text-sm group-hover:text-indigo-400 transition line-clamp-1">
+            {{ r.project.title }}
+          </div>
+          <p class="text-xs gh-text-muted line-clamp-2">
+            {{ r.final_report.priority_recommendation|default:"点击查看详细评审报告与原型任务单" }}
+          </p>
+        </a>
+
+        <div class="flex items-center justify-between text-[11px] font-mono gh-text-subtle pt-2 border-t border-white/10">
+          <span>{{ r.project.team_size }}人 · {{ r.project.dev_days }}天 · {{ r.project.target_platform }}</span>
+          <div class="flex items-center gap-2">
+            <span>{{ r.latency_ms }}ms</span>
+            {% if not r.project.demo_slug %}
+            <button type="button" @click.stop="deleteProject({{ r.project.id }}, '{{ r.project.title|escapejs }}')"
+                    title="删除该项目记录"
+                    class="p-1 rounded hover:bg-rose-500/15 hover:text-rose-400 transition">
+              <i data-lucide="trash-2" class="w-3 h-3"></i>
+            </button>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="gh-surface rounded-xl p-8 text-center space-y-2">
+      <div class="text-sm gh-text-muted">尚无评审记录，可以提交你的第一份游戏创意，或点击上方「一键体验内置样例」查看完整报告。</div>
+    </div>
+    {% endif %}
+  </section>
+
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+function workspaceApp() {
+  return {
+    mode: 'single',
+    projectTitle: '',
+    teamSize: 2,
+    devDays: 14,
+    targetPlatform: 'Web / PC',
+    extraConstraints: '无专职美术',
+    singleContent: '',
+    skipClarify: false,
+    showQuickGuide: localStorage.getItem('gh_quick_guide_hidden') !== '1',
+    showModelPicker: false,
+    evalTag: 'multi_model',
+    gameplayModelId: '',
+    feasibilityModelId: '',
+    synthesizerModelId: '',
+    historyFilter: 'all',
+    submitting: false,
+    candidates: [
+      { name: '候选 A · 魔法合租屋', content: '' },
+      { name: '候选 B · 怪谈便利店', content: '' },
+    ],
+    clarify: {
+      open: false,
+      projectId: null,
+      versionId: null,
+      reason: '',
+      qa: [],
+    },
+    pipeline: {
+      active: false,
+      runId: null,
+      subtitle: '正在初始化并行评审任务…',
+      step1Done: false,
+      step1Message: '正在解析文档并生成 [SEC-XX] 锚点…',
+      sectionCount: 0,
+      gameplay: { status: 'pending', model: '', score: null },
+      feasibility: { status: 'pending', model: '', score: null },
+      step3Status: 'pending',
+      step3Message: '等待双视角评审完成后汇总分歧并生成原型任务单…',
+      error: '',
+    },
+
+    init() {
+      this.$nextTick(() => lucide.createIcons());
+    },
+
+    dismissQuickGuide() {
+      this.showQuickGuide = false;
+      localStorage.setItem('gh_quick_guide_hidden', '1');
+    },
+
+    ensureTwoCandidates() {
+      if (this.candidates.length < 2) {
+        this.candidates = [
+          { name: '候选方案 1', content: '' },
+          { name: '候选方案 2', content: '' },
+        ];
+      }
+      this.$nextTick(() => lucide.createIcons());
+    },
+
+    detectedSingleSummary() {
+      const text = (this.singleContent || '').trim();
+      if (!text) return '待输入';
+      const headings = (text.match(/^#{1,6}\s+.+$/gm) || []).length;
+      if (headings > 0) return `详细策划案 · 约 ${headings} 个章节锚点`;
+      if (text.length < 220 && text.split(/\n+/).length <= 2) return '一句话创意 · 将触发澄清追问';
+      const paras = text.split(/\n\s*\n/).filter(Boolean).length;
+      return `长文本策划案 · 约 ${paras} 个段落锚点`;
+    },
+
+    fillSamplePitch() {
+      this.mode = 'single';
+      this.projectTitle = '魔法合租屋（一句话创意）';
+      this.teamSize = 2;
+      this.devDays = 14;
+      this.targetPlatform = 'Web / PC';
+      this.extraConstraints = '无专职美术；需支持单卡本地推理';
+      this.singleContent = '做一个有记忆的魔法合租经营游戏：玩家作为奇幻公寓房东管理拥有大模型记忆的魔法租客，调停他们的夜间冲突并观察次日经营结果变化。';
+      this.skipClarify = false;
+      notifyToast('已填入一句话创意，点击「开始立项评审」体验追问澄清流');
+    },
+
+    fillSampleGDD() {
+      this.mode = 'single';
+      this.projectTitle = '《怪谈便利店》立项草案';
+      this.teamSize = 2;
+      this.devDays = 14;
+      this.targetPlatform = 'Web / PC';
+      this.extraConstraints = '无专职恐怖原画师';
+      this.singleContent = `# 《怪谈便利店》立项草案
+
+## 核心概念
+玩家扮演深夜 24 小时便利店值班店员，接待形形色色的“正常顾客”与伪装成人类的“怪谈异常体”。每次顾客结账时，玩家需要根据店长留下的《深夜守则》与顾客对话破绽，在 30 秒内决定「正常结账」「拒售驱离」或「触发隐藏道具」。
+
+## 核心玩法与系统规划
+每晚接待 8 位顾客，每位顾客有独立外貌特征、购买商品组合与 3 轮 AI 动态问答。规划 5 个夜晚共 40 位定制顾客、12 条可变化的规则纸条、恐怖音效与 Jumpscare 动画、理智值（SAN）系统、店内监控多视角切换以及 4 种真假结局。
+
+## 技术与美术现状
+2 人团队，14 天交付 Web 版。无专职恐怖原画师，准备用 AI 生图批量生成 40 位顾客的正常/异变双形态立绘，并通过云端大模型实时生成顾客诡异台词与破绽线索。`;
+      notifyToast('已填入完整 Markdown 策划案，将自动生成 [SEC-XX] 锚点');
+    },
+
+    fillSampleCompare() {
+      this.mode = 'compare';
+      this.projectTitle = '三候选题材横向立项 PK';
+      this.teamSize = 2;
+      this.devDays = 14;
+      this.targetPlatform = 'Web / PC';
+      this.extraConstraints = '无专职美术；单台 DGX Spark 本地可部署';
+      this.candidates = [
+        {
+          name: '魔法合租屋（收敛版）',
+          content: '# 魔法合租屋\n\n## 核心循环\n首版仅保留 2 位性格对立租客与 1 个公共客厅，每晚触发 1 场具体冲突，房东 3 选 1 调停并附带 40 字理由，次日通过因果追踪卡片观测租客行为与租金变动。\n\n## 技术边界\n静态头像白盒 + 轻量 3 轮结构化记忆 JSON + 强制 json_schema 兜底。',
+        },
+        {
+          name: '怪谈便利店',
+          content: '# 怪谈便利店\n\n## 核心循环\n深夜便利店值班店员根据《深夜守则》与 3 轮 AI 盘问，在 30 秒内决定结账或驱离伪装成人的怪谈。\n\n## 内容体量\n规划 5 个夜晚共 40 位定制顾客、AI 批量生图双形态立绘、SAN 理智值与 4 种结局。',
+        },
+        {
+          name: '记忆小镇',
+          content: '# 记忆小镇\n\n## 叙事框架\n扮演记忆修复师探索 10 个开放地标，与 15 位镇民自由对话收集 50 件记忆遗物并进入潜意识解谜副本，目前尚无具体单局循环拆解。',
+        },
+      ];
+      notifyToast('已填入三候选题材，点击「开始立项评审」实时体验多候选并行 PK');
+      this.$nextTick(() => lucide.createIcons());
+    },
+
+    async deleteProject(projectId, title) {
+      if (!confirm(`确认删除项目「${title}」及其全部评审记录？`)) return;
+      try {
+        const resp = await fetch(`/api/projects/${projectId}/`, { method: 'DELETE' });
+        if (!resp.ok) throw new Error('删除失败');
+        notifyToast(`已删除项目：${title}`);
+        setTimeout(() => window.location.reload(), 400);
+      } catch (err) {
+        notifyToast(err.message, 'error');
+      }
+    },
+
+    handleFileUpload(event, candIdx) {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const text = e.target.result;
+        if (candIdx === null) {
+          this.singleContent = text;
+          if (!this.projectTitle) this.projectTitle = file.name.replace(/\.(md|txt|markdown)$/i, '');
+        } else {
+          this.candidates[candIdx].content = text;
+        }
+        notifyToast(`已导入文件：${file.name}`);
+      };
+      reader.readAsText(file, 'utf-8');
+    },
+
+    async submitWorkflow() {
+      if (this.mode === 'single' && !this.singleContent.trim()) {
+        notifyToast('请先输入一句话创意或策划案内容', 'error');
+        return;
+      }
+      if (this.mode === 'compare') {
+        const validCands = this.candidates.filter(c => c.content.trim());
+        if (validCands.length < 2) {
+          notifyToast('多候选对比模式至少需要填写 2 个候选方案', 'error');
+          return;
+        }
+      }
+
+      this.submitting = true;
+      try {
+        const title = this.projectTitle.trim() || (
+          this.mode === 'compare'
+            ? this.candidates.filter(c => c.content.trim()).map(c => c.name).join(' vs ')
+            : this.singleContent.trim().split('\n')[0].replace(/^#+\s*/, '').slice(0, 32)
+        );
+
+        // 1. Create Project
+        const projResp = await fetch('/api/projects/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title,
+            mode: this.mode,
+            team_size: this.teamSize,
+            dev_days: this.devDays,
+            target_platform: this.targetPlatform,
+            extra_constraints: this.extraConstraints,
+          }),
+        });
+        const proj = await projResp.json();
+        if (!projResp.ok) throw new Error(proj.error || '创建项目失败');
+
+        // 2. Submit Versions (auto anchoring)
+        const versionPayload = this.mode === 'single'
+          ? { candidate_name: title, raw_content: this.singleContent }
+          : {
+              candidates: this.candidates
+                .filter(c => c.content.trim())
+                .map((c, i) => ({ candidate_name: c.name || `候选 ${i + 1}`, raw_content: c.content })),
+            };
+
+        const verResp = await fetch(`/api/projects/${proj.id}/versions/`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(versionPayload),
+        });
+        const verData = await verResp.json();
+        if (!verResp.ok) throw new Error(verData.error || '文档锚定失败');
+
+        const versionIds = verData.versions.map(v => v.id);
+
+        // 3. Node 1 Clarify check (only in single mode & when not skipped)
+        if (this.mode === 'single' && !this.skipClarify) {
+          const clarResp = await fetch(`/api/versions/${verData.id}/clarify/`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...window.getByokHeaders() },
+            body: JSON.stringify({}),
+          });
+          const clarData = await clarResp.json();
+          if (clarResp.ok && clarData.need_clarification && clarData.questions && clarData.questions.length > 0) {
+            this.clarify = {
+              open: true,
+              projectId: proj.id,
+              versionId: verData.id,
+              reason: clarData.reason,
+              qa: clarData.questions.map(q => ({ q, a: '' })),
+            };
+            this.submitting = false;
+            this.$nextTick(() => lucide.createIcons());
+            return;
+          }
+        }
+
+        // 4. Launch Parallel Review directly
+        await this.startReviewRun(proj.id, versionIds);
+      } catch (err) {
+        notifyToast(err.message, 'error');
+        this.submitting = false;
+      }
+    },
+
+    async proceedAfterClarify(skipAnswers) {
+      const { projectId, versionId, qa } = this.clarify;
+      this.clarify.open = false;
+      this.submitting = true;
+      try {
+        if (!skipAnswers) {
+          await fetch(`/api/versions/${versionId}/clarify/`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ answers: qa }),
+          });
+        }
+        await this.startReviewRun(projectId, [versionId]);
+      } catch (err) {
+        notifyToast(err.message, 'error');
+        this.submitting = false;
+      }
+    },
+
+    async startReviewRun(projectId, versionIds) {
+      const payload = { version_ids: versionIds, eval_tag: this.evalTag };
+      if (this.gameplayModelId) payload.gameplay_model_id = this.gameplayModelId;
+      if (this.feasibilityModelId) payload.feasibility_model_id = this.feasibilityModelId;
+      if (this.synthesizerModelId) payload.synthesizer_model_id = this.synthesizerModelId;
+      if (this.evalTag === 'single_model_multi_role' && payload.gameplay_model_id) {
+        payload.feasibility_model_id = payload.gameplay_model_id;
+        payload.synthesizer_model_id = payload.gameplay_model_id;
+      }
+      const revResp = await fetch(`/api/projects/${projectId}/reviews/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...window.getByokHeaders() },
+        body: JSON.stringify(payload),
+      });
+      const revData = await revResp.json();
+      if (!revResp.ok) throw new Error(revData.error || '启动评审失败');
+
+      this.submitting = false;
+      this.pipeline = {
+        active: true,
+        runId: revData.run_id,
+        subtitle: revData.is_simulated
+          ? '正在使用内置演示引擎执行并行评审流（可在「模型与算力」配置真实云端 API 或 DGX Spark vLLM）'
+          : `已调度并行推理：${revData.models.gameplay} || ${revData.models.feasibility}`,
+        step1Done: false,
+        step1Message: '正在确认段落锚点…',
+        sectionCount: 0,
+        gameplay: { status: 'running', model: revData.models.gameplay, score: null },
+        feasibility: { status: 'running', model: revData.models.feasibility, score: null },
+        step3Status: 'pending',
+        step3Message: '等待双视角评审完成后汇总分歧并生成原型任务单…',
+        error: '',
+      };
+      this.$nextTick(() => lucide.createIcons());
+
+      // Open SSE stream
+      const es = new EventSource(revData.stream_url);
+      es.addEventListener('anchoring_done', (e) => {
+        const d = JSON.parse(e.data);
+        this.pipeline.step1Done = true;
+        this.pipeline.sectionCount = d.section_count || 0;
+        this.pipeline.step1Message = d.message || `已完成文档切块`;
+        this.$nextTick(() => lucide.createIcons());
+      });
+      es.addEventListener('role_started', (e) => {
+        const d = JSON.parse(e.data);
+        if (d.role === 'gameplay') this.pipeline.gameplay.status = 'running';
+        if (d.role === 'feasibility') this.pipeline.feasibility.status = 'running';
+      });
+      es.addEventListener('role_completed', (e) => {
+        const d = JSON.parse(e.data);
+        if (d.role === 'gameplay') {
+          this.pipeline.gameplay.status = 'done';
+          this.pipeline.gameplay.score = d.score;
+        }
+        if (d.role === 'feasibility') {
+          this.pipeline.feasibility.status = 'done';
+          this.pipeline.feasibility.score = d.score;
+        }
+        this.$nextTick(() => lucide.createIcons());
+      });
+      es.addEventListener('synthesizing_started', (e) => {
+        const d = JSON.parse(e.data);
+        this.pipeline.step3Status = 'running';
+        this.pipeline.step3Message = d.message || '裁判汇总中…';
+        this.$nextTick(() => lucide.createIcons());
+      });
+      es.addEventListener('completed', (e) => {
+        const d = JSON.parse(e.data);
+        this.pipeline.step3Status = 'done';
+        this.pipeline.step3Message = `评审完成（耗时 ${d.latency_ms}ms），正在跳转报告页…`;
+        es.close();
+        setTimeout(() => {
+          window.location.href = d.redirect_url || revData.report_url;
+        }, 450);
+      });
+      es.addEventListener('failed', (e) => {
+        const d = JSON.parse(e.data);
+        this.pipeline.error = d.error || '评审执行失败';
+        es.close();
+        notifyToast('评审失败：' + this.pipeline.error, 'error');
+      });
+      es.onerror = () => {
+        // Fallback polling check if SSE closes early
+        setTimeout(async () => {
+          try {
+            const check = await fetch(`/api/reviews/${revData.run_id}/`).then(r => r.json());
+            if (check.status === 'completed') {
+              es.close();
+              window.location.href = check.re_review_diff && Object.keys(check.re_review_diff).length
+                ? `/runs/${revData.run_id}/diff/`
+                : `/runs/${revData.run_id}/`;
+            }
+          } catch (_) {}
+        }, 1200);
+      };
+    }
+  };
+}
+</script>
+{% endblock %}

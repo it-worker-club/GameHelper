@@ -1,0 +1,407 @@
+{% extends "web/base.html" %}
+
+{% block title %}模型与密钥管理 · GameHelper{% endblock %}
+
+{% block content %}
+<div class="max-w-[1260px] mx-auto px-4 sm:px-6 py-7 space-y-6"
+     x-data="modelsConfigApp()" x-init="init()">
+
+  <!-- Header -->
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
+    <div>
+      <h1 class="text-xl sm:text-2xl font-semibold tracking-tight">模型路由与多用户密钥管理</h1>
+      <p class="text-xs sm:text-sm gh-text-muted mt-1">
+        路由优先级：<strong class="text-emerald-300">① 浏览器本地 BYOK（零落库）</strong> &gt; <strong class="text-indigo-300">② 我的云端 Fernet 加密私钥</strong> &gt; <strong class="text-cyan-300">③ 平台公共算力 / DGX Spark vLLM</strong>
+      </p>
+    </div>
+    {% if has_live_llm %}
+      <span class="self-start px-3 py-1 rounded-full text-xs font-mono bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">
+        平台公共双模型已就绪
+      </span>
+    {% else %}
+      <span class="self-start px-3 py-1 rounded-full text-xs font-mono bg-amber-500/15 border border-amber-500/35 text-amber-300">
+        当前默认：内置零 Key 演示引擎
+      </span>
+    {% endif %}
+  </div>
+
+  <!-- Security & Privacy Architecture Trust Panel -->
+  <section id="security-architecture" class="gh-surface rounded-2xl p-5 sm:p-6 space-y-4 border-emerald-500/25">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 flex items-center justify-center shrink-0">
+          <i data-lucide="shield-check" class="w-4 h-4"></i>
+        </div>
+        <div>
+          <h2 class="text-sm sm:text-base font-semibold">API 密钥保护机制与防泄露说明</h2>
+          <p class="text-xs gh-text-muted">透明公开三种密钥模式的存储位置、加密方式与生命周期，让你放心使用自己的密钥</p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+        <span class="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">✓ 绝不存明文</span>
+        <span class="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">✓ 不记入日志</span>
+        <span class="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">✓ 永不回传前端</span>
+        <span class="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">✓ 随时一键销毁</span>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5 text-xs">
+      <!-- Mode 1 -->
+      <div class="rounded-xl p-4 gh-surface-2 space-y-2 border-t-2 border-t-emerald-400">
+        <div class="font-semibold text-emerald-300 flex items-center gap-1.5">
+          <i data-lucide="laptop" class="w-3.5 h-3.5"></i>
+          <span>1. 浏览器本地 BYOK（零落库）</span>
+        </div>
+        <ul class="space-y-1.5 gh-text-muted leading-relaxed">
+          <li><strong class="text-slate-200">存储位置：</strong>仅存于你当前浏览器的 <code class="font-mono">localStorage</code>，服务端数据库零存储。</li>
+          <li><strong class="text-slate-200">使用方式：</strong>发起评审时通过请求头临时进入内存发起调用，请求结束即销毁，不落盘、不写日志。</li>
+          <li><strong class="text-slate-200">销毁方式：</strong>点击「清空本地密钥」可秒级彻底清除（公用设备建议用完清空）。</li>
+        </ul>
+      </div>
+
+      <!-- Mode 2 -->
+      <div class="rounded-xl p-4 gh-surface-2 space-y-2 border-t-2 border-t-indigo-400">
+        <div class="font-semibold text-indigo-300 flex items-center gap-1.5">
+          <i data-lucide="lock" class="w-3.5 h-3.5"></i>
+          <span>2. 云端加密密钥库（登录后）</span>
+        </div>
+        <ul class="space-y-1.5 gh-text-muted leading-relaxed">
+          <li><strong class="text-slate-200">加密算法：</strong>入库前经服务端 <strong class="text-indigo-300">Fernet（AES-128-CBC + HMAC-SHA256）</strong> 认证加密，数据库仅存密文。</li>
+          <li><strong class="text-slate-200">脱敏与隔离：</strong>保存后接口、页面与 Admin 均永不回显明文，仅显示首尾脱敏（如 <code class="font-mono">sk-a****9f2x</code>）；跨账号严格隔离不可见。</li>
+          <li><strong class="text-slate-200">按需解密：</strong>仅在你本人发起评审时于内存瞬时解密转发至目标推理接口，支持随时一键删除。</li>
+        </ul>
+      </div>
+
+      <!-- Mode 3 -->
+      <div class="rounded-xl p-4 gh-surface-2 space-y-2 border-t-2 border-t-cyan-400">
+        <div class="font-semibold text-cyan-300 flex items-center gap-1.5">
+          <i data-lucide="server-cog" class="w-3.5 h-3.5"></i>
+          <span>3. 平台公共算力 / 本地 vLLM</span>
+        </div>
+        <ul class="space-y-1.5 gh-text-muted leading-relaxed">
+          <li><strong class="text-slate-200">环境变量注入：</strong>通过宿主机 <code class="font-mono">.env</code> 或魔搭创空间 Secrets 注入，数据库只记录变量名（如 <code class="font-mono">MODELSCOPE_API_KEY</code>）。</li>
+          <li><strong class="text-slate-200">防误提交：</strong><code class="font-mono">.gitignore</code> 与 <code class="font-mono">.dockerignore</code> 双重排除密钥文件，绝不打包进镜像或代码库。</li>
+          <li><strong class="text-slate-200">纯内网方案：</strong>配合单台 DGX Spark 本地 vLLM，可实现全程离线无需任何外部 API Key。</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- TIER 1: Browser Local BYOK Card -->
+  <section class="gh-surface gh-accent-top rounded-2xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 overflow-hidden">
+    <div class="space-y-1.5">
+      <div class="flex items-center gap-2">
+        <span class="font-mono text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">TIER 1 · 免登录即用</span>
+        <h2 class="text-sm font-semibold">浏览器本地自带密钥（BYOK）</h2>
+      </div>
+      <p class="text-xs gh-text-muted">
+        无需注册登录即可填写你自己的 OpenAI / DeepSeek / Qwen / 魔搭 API Key。密钥仅存于当前浏览器的 <code class="font-mono">localStorage</code>，随请求透传，后端零存储、不入日志。
+      </p>
+      <div class="text-xs font-mono pt-1">
+        <template x-if="byokSummary.active">
+          <span class="text-emerald-300">
+            ● 已启用：主模型 <strong x-text="byokSummary.primaryModel"></strong>
+            <span x-show="byokSummary.secondaryModel"> || 副模型 <strong x-text="byokSummary.secondaryModel"></strong></span>
+          </span>
+        </template>
+        <template x-if="!byokSummary.active">
+          <span class="gh-text-subtle">○ 当前未启用浏览器本地 BYOK（将自动使用云端加密私钥或平台公共算力）</span>
+        </template>
+      </div>
+    </div>
+    <button type="button" @click="window.dispatchEvent(new CustomEvent('gh-open-byok'))"
+            class="shrink-0 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium flex items-center gap-1.5 transition">
+      <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+      <span>配置 / 测试本地 BYOK</span>
+    </button>
+  </section>
+
+  <!-- TIER 2: Personal Encrypted Cloud Key Vault -->
+  <section class="gh-surface rounded-2xl overflow-hidden">
+    <div class="px-5 py-4 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2">
+        <span class="font-mono text-[11px] px-2 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-500/35 text-indigo-300">TIER 2 · 云端加密同步</span>
+        <h2 class="text-sm font-semibold">我的私有云端密钥库（Fernet AES-128 + HMAC 加密）</h2>
+      </div>
+      {% if request.user.is_authenticated %}
+        <span class="text-xs font-mono text-indigo-300">当前账号：{{ request.user.username }}</span>
+      {% else %}
+        <button type="button" @click="window.dispatchEvent(new CustomEvent('gh-open-auth', { detail: { tab: 'register' } }))"
+                class="px-3 py-1 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-medium transition">
+          登录 / 注册开启云端加密同步
+        </button>
+      {% endif %}
+    </div>
+
+    {% if request.user.is_authenticated %}
+    <div class="p-5 space-y-5">
+      {% if user_profiles %}
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs">
+          <thead class="border-b border-white/10 gh-text-subtle font-mono uppercase">
+            <tr>
+              <th class="py-2.5 pr-4">配置名称</th>
+              <th class="py-2.5 px-3">默认角色</th>
+              <th class="py-2.5 px-3">模型 / 接入点</th>
+              <th class="py-2.5 px-3">加密密钥预览</th>
+              <th class="py-2.5 pl-3 text-right">操作</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-white/10">
+            {% for up in user_profiles %}
+            <tr>
+              <td class="py-3 pr-4 font-medium text-sm">{{ up.name }}</td>
+              <td class="py-3 px-3 font-mono">
+                <span class="px-2 py-0.5 rounded bg-white/5 border border-white/10">{{ up.get_default_role_display|default:"全部角色通用" }}</span>
+              </td>
+              <td class="py-3 px-3 font-mono">
+                <div class="text-indigo-300">{{ up.model_name }}</div>
+                <div class="text-[10px] gh-text-subtle truncate max-w-[240px]">{{ up.base_url }}</div>
+              </td>
+              <td class="py-3 px-3 font-mono text-emerald-300">{{ up.masked_api_key|default:"(本地无需 Key)" }}</td>
+              <td class="py-3 pl-3 text-right">
+                <div class="inline-flex items-center gap-1.5">
+                  <button type="button" @click="testUserProfile({{ up.id }})" :disabled="testingUserId === {{ up.id }}"
+                          class="px-2.5 py-1 rounded-lg border border-white/15 hover:bg-white/10 font-mono text-[11px] transition">
+                    <span x-show="testingUserId !== {{ up.id }}">测试连通</span>
+                    <span x-show="testingUserId === {{ up.id }}" x-cloak>测试中…</span>
+                  </button>
+                  <button type="button" @click="deleteUserProfile({{ up.id }}, '{{ up.name|escapejs }}')"
+                          class="p-1.5 rounded-lg hover:bg-rose-500/15 hover:text-rose-400 gh-text-subtle transition">
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                  </button>
+                </div>
+                <template x-if="userTestResults[{{ up.id }}]">
+                  <div class="mt-1 text-[10px] font-mono text-right"
+                       :class="userTestResults[{{ up.id }}].ok ? 'text-emerald-400' : 'text-rose-400'"
+                       x-text="(userTestResults[{{ up.id }}].ok ? 'PASS ' : 'FAIL ') + userTestResults[{{ up.id }}].latency_ms + 'ms · ' + userTestResults[{{ up.id }}].detail"></div>
+                </template>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="text-xs gh-text-muted p-4 rounded-xl gh-surface-2">
+        你尚未在云端密钥库保存任何私钥。可在下方添加，跨设备登录后将自动生效且绝不对其他用户可见。
+      </div>
+      {% endif %}
+
+      <!-- Add Encrypted User Profile Form -->
+      <div class="p-4 rounded-xl gh-surface-2 space-y-3">
+        <div class="text-xs font-semibold flex items-center gap-1.5">
+          <i data-lucide="lock" class="w-3.5 h-3.5 text-indigo-400"></i>
+          <span>新增 / 更新我的加密云端私钥</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+          <input x-model="userForm.name" placeholder="配置名（如：我的 DeepSeek）" class="rounded-lg px-3 py-2 gh-input" />
+          <input x-model="userForm.base_url" placeholder="Base URL（如 https://api.deepseek.com/v1）" class="rounded-lg px-3 py-2 font-mono gh-input" />
+          <input x-model="userForm.model_name" placeholder="模型名（如 deepseek-chat）" class="rounded-lg px-3 py-2 font-mono gh-input" />
+          <input type="password" x-model="userForm.api_key" placeholder="API Key（将使用 Fernet 加密存储）" class="rounded-lg px-3 py-2 font-mono gh-input" />
+          <select x-model="userForm.default_role" class="rounded-lg px-3 py-2 gh-input">
+            <option value="">全部角色通用</option>
+            <option value="gameplay">核心玩法评审 (gameplay)</option>
+            <option value="feasibility">制作可行性评审 (feasibility)</option>
+            <option value="synthesizer">裁判汇总与复评 (synthesizer)</option>
+            <option value="clarifier">澄清助手 (clarifier)</option>
+          </select>
+          <div class="flex items-center justify-between gap-2">
+            <label class="flex items-center gap-1.5 gh-text-muted">
+              <input type="checkbox" x-model="userForm.supports_json_schema" class="accent-indigo-500" />
+              <span>支持 json_schema</span>
+            </label>
+            <button type="button" @click="saveUserProfile()"
+                    class="px-4 py-2 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white font-medium transition">
+              加密保存
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+    {% else %}
+    <div class="p-6 text-center space-y-2.5">
+      <p class="text-xs sm:text-sm gh-text-muted">
+        登录账号后可将个人 API Key 经服务端 Fernet 加密保存、跨设备同步，同时将你的游戏策划案与评审报告设为私有仅自己可见。
+      </p>
+      <div class="flex items-center justify-center gap-2 pt-1">
+        <button type="button" @click="window.dispatchEvent(new CustomEvent('gh-open-auth', { detail: { tab: 'login' } }))"
+                class="px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-medium transition">
+          登录已有账号
+        </button>
+        <button type="button" @click="window.dispatchEvent(new CustomEvent('gh-open-auth', { detail: { tab: 'register' } }))"
+                class="px-4 py-2 rounded-xl border border-white/15 hover:bg-white/5 text-xs font-medium transition">
+          免费注册新账号
+        </button>
+      </div>
+    </div>
+    {% endif %}
+  </section>
+
+  <!-- TIER 3: Platform Shared Inference Pool & DGX Spark Guide -->
+  <section class="gh-surface rounded-2xl overflow-hidden">
+    <div class="px-5 py-3.5 border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <span class="font-mono text-[11px] px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-cyan-300">TIER 3 · 评委/游客默认可用</span>
+        <h2 class="text-sm font-semibold">平台公共算力池（仅引用服务端环境变量名，绝不暴露密钥）</h2>
+      </div>
+      <a href="/admin/llm_registry/llmprofile/" class="text-xs text-indigo-400 hover:underline font-mono">Admin 管理 →</a>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-xs">
+        <thead class="border-b border-white/10 gh-text-subtle font-mono uppercase">
+          <tr>
+            <th class="px-5 py-3">配置名称</th>
+            <th class="px-4 py-3">默认角色</th>
+            <th class="px-4 py-3">模型名</th>
+            <th class="px-4 py-3">接入点 / 环境变量</th>
+            <th class="px-4 py-3">状态</th>
+            <th class="px-4 py-3 text-right">连通性冒烟测试</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-white/10">
+          {% for p in profiles %}
+          <tr class="hover:bg-white/[0.02]">
+            <td class="px-5 py-3 font-medium text-sm">{{ p.name }}</td>
+            <td class="px-4 py-3 font-mono">
+              <span class="px-2 py-0.5 rounded bg-white/5 border border-white/10">{{ p.get_default_role_display|default:"通用" }}</span>
+            </td>
+            <td class="px-4 py-3 font-mono text-indigo-300">{{ p.model_name }}</td>
+            <td class="px-4 py-3 font-mono gh-text-muted">
+              <div class="truncate max-w-[260px]">{{ p.base_url }}</div>
+              {% if p.api_key_env %}
+              <div class="text-[10px] gh-text-subtle">ENV: {{ p.api_key_env }}</div>
+              {% endif %}
+            </td>
+            <td class="px-4 py-3 font-mono">
+              {% if p.provider == 'demo_simulator' %}
+                <span class="px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">演示兜底</span>
+              {% elif p.is_live_ready %}
+                <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">已就绪</span>
+              {% else %}
+                <span class="px-2 py-0.5 rounded-full bg-white/5 gh-text-subtle border border-white/10">未配置 Key</span>
+              {% endif %}
+            </td>
+            <td class="px-4 py-3 text-right">
+              <button type="button" @click="testProfile({{ p.id }})" :disabled="testingId === {{ p.id }}"
+                      class="px-2.5 py-1 rounded-lg border border-white/15 hover:bg-white/10 font-mono text-[11px] transition disabled:opacity-50">
+                <span x-show="testingId !== {{ p.id }}">测试连通</span>
+                <span x-show="testingId === {{ p.id }}" x-cloak>测试中…</span>
+              </button>
+              <template x-if="testResults[{{ p.id }}]">
+                <div class="mt-1 text-[10px] font-mono text-right"
+                     :class="testResults[{{ p.id }}].ok ? 'text-emerald-400' : 'text-rose-400'"
+                     x-text="(testResults[{{ p.id }}].ok ? 'PASS ' : 'FAIL ') + testResults[{{ p.id }}].latency_ms + 'ms · ' + testResults[{{ p.id }}].detail"></div>
+              </template>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- DGX Spark Deployment Card -->
+  <section class="gh-surface rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+    <div class="space-y-1.5">
+      <div class="flex items-center gap-2 text-sm font-semibold text-cyan-300">
+        <i data-lucide="server" class="w-4 h-4"></i>
+        <span>单台 DGX Spark 本地部署方案（vLLM + Qwen 一体化）</span>
+      </div>
+      <p class="text-xs gh-text-muted leading-relaxed">
+        内置 <code class="font-mono text-indigo-300">docker-compose.spark.yml</code> 与压测命令 <code class="font-mono text-indigo-300">manage.py benchmark_spark</code>，无需云端密钥即可在单台 DGX Spark 上全链路私有化部署。
+      </p>
+    </div>
+    <pre class="p-3 rounded-xl gh-surface-2 font-mono text-[11px] overflow-x-auto text-emerald-300 shrink-0">docker compose -f docker-compose.spark.yml up -d --build</pre>
+  </section>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+function modelsConfigApp() {
+  return {
+    testingId: null,
+    testResults: {},
+    testingUserId: null,
+    userTestResults: {},
+    byokSummary: { active: false, primaryModel: '', secondaryModel: '' },
+    userForm: {
+      name: '',
+      base_url: '',
+      model_name: '',
+      api_key: '',
+      default_role: '',
+      supports_json_schema: false,
+    },
+    init() {
+      this.refreshByokSummary();
+      window.addEventListener('gh-byok-updated', () => this.refreshByokSummary());
+      this.$nextTick(() => lucide.createIcons());
+    },
+    refreshByokSummary() {
+      const cfg = loadByokConfig();
+      const active = !!(cfg.enabled && (cfg.primary.api_key || cfg.secondary.api_key));
+      this.byokSummary = {
+        active,
+        primaryModel: cfg.primary.model_name || '(未填)',
+        secondaryModel: cfg.secondary.api_key ? (cfg.secondary.model_name || '') : '',
+      };
+    },
+    async saveUserProfile() {
+      try {
+        const resp = await fetch('/api/models/user-profile/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(this.userForm),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || '保存失败');
+        notifyToast(`已加密保存私有配置：${data.name} (${data.masked_api_key})`);
+        setTimeout(() => window.location.reload(), 500);
+      } catch (err) {
+        notifyToast(err.message, 'error');
+      }
+    },
+    async testUserProfile(pid) {
+      this.testingUserId = pid;
+      try {
+        const resp = await fetch(`/api/models/user-profile/${pid}/test/`, { method: 'POST' });
+        const data = await resp.json();
+        this.userTestResults[pid] = data;
+        notifyToast(data.ok ? `私有密钥连通成功 (${data.latency_ms}ms)` : data.detail, data.ok ? 'success' : 'error');
+      } catch (err) {
+        notifyToast(err.message, 'error');
+      } finally {
+        this.testingUserId = null;
+      }
+    },
+    async deleteUserProfile(pid, name) {
+      if (!confirm(`确认删除私有加密配置「${name}」？`)) return;
+      try {
+        const resp = await fetch(`/api/models/user-profile/${pid}/`, { method: 'DELETE' });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || '删除失败');
+        notifyToast(`已删除：${name}`);
+        setTimeout(() => window.location.reload(), 400);
+      } catch (err) {
+        notifyToast(err.message, 'error');
+      }
+    },
+    async testProfile(profileId) {
+      this.testingId = profileId;
+      try {
+        const resp = await fetch(`/api/models/profile/${profileId}/test/`, { method: 'POST' });
+        const data = await resp.json();
+        this.testResults[profileId] = data;
+        notifyToast(data.ok ? `连通性测试通过 (${data.latency_ms}ms)` : data.detail, data.ok ? 'success' : 'error');
+      } catch (err) {
+        notifyToast(err.message, 'error');
+      } finally {
+        this.testingId = null;
+      }
+    },
+  };
+}
+</script>
+{% endblock %}

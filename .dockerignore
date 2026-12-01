@@ -1,0 +1,15 @@
+# Never bake secrets, local DB, caches, or virtualenvs into Docker images
+.env
+.env.*
+!.env.example
+.git/
+.gitignore
+.venv/
+__pycache__/
+*.pyc
+db.sqlite3
+db.sqlite3-journal
+staticfiles/
+eval_outputs/
+.pytest_cache/
+.DS_Store

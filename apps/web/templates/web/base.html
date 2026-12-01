@@ -1,0 +1,879 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="zh-CN" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}GameHelper · AI 原生游戏立项评审工作台{% endblock %}</title>
+
+  <script>
+    (function() {
+      const saved = localStorage.getItem('gh_theme');
+      if (saved === 'light') {
+        document.documentElement.classList.remove('dark');
+        document.documentElement.classList.add('light');
+      }
+    })();
+  </script>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            mono: ['"JetBrains Mono"', '"SF Mono"', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+  <script src="https://unpkg.com/htmx.org@2.0.3"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.3/dist/cdn.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0"></script>
+  <link rel="stylesheet" href="{% static 'web/app.css' %}" />
+  {% block extra_head %}{% endblock %}
+</head>
+<body class="min-h-screen flex flex-col selection:bg-indigo-500/30 selection:text-indigo-200 relative"
+      x-data="globalShell()" x-init="init()"
+      @keydown.window.meta.k.prevent="openCmd()"
+      @keydown.window.ctrl.k.prevent="openCmd()"
+      @keydown.window.escape="cmd.open = false">
+
+  <!-- Ambient Studio Spotlight -->
+  <div class="gh-ambient-glow" aria-hidden="true"></div>
+
+  <!-- Top Studio Navigation -->
+  <header class="sticky top-0 h-14 border-b border-white/10 backdrop-blur-xl no-print"
+          :style="(tour.open && tourCurrent().inHeader) ? 'z-index: 85; background-color: color-mix(in srgb, var(--gh-bg) 88%, transparent);' : 'z-index: 40; background-color: color-mix(in srgb, var(--gh-bg) 80%, transparent);'">
+    <div class="max-w-[1440px] mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4">
+      <!-- Brand + Nav -->
+      <div class="flex items-center gap-5">
+        <a href="{% url 'web:workspace' %}" class="flex items-center gap-2.5 group">
+          <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 via-violet-500 to-cyan-400 flex items-center justify-center shadow-lg shadow-indigo-500/25 group-hover:scale-105 transition-transform">
+            <i data-lucide="scissors" class="w-4 h-4 text-white"></i>
+          </div>
+          <div class="flex items-baseline gap-2">
+            <span class="font-semibold tracking-tight text-base">GameHelper</span>
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">STUDIO</span>
+          </div>
+        </a>
+
+        <nav class="hidden md:flex items-center gap-1 text-sm">
+          <a href="{% url 'web:workspace' %}"
+             class="px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 {% if active_nav == 'workspace' %}bg-white/10 font-medium{% else %}gh-text-muted hover:bg-white/5{% endif %}">
+            <i data-lucide="layout-dashboard" class="w-3.5 h-3.5"></i>
+            <span>立项工作台</span>
+          </a>
+          <a href="{% url 'web:eval_lab' %}"
+             class="px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 {% if active_nav == 'eval' %}bg-white/10 font-medium{% else %}gh-text-muted hover:bg-white/5{% endif %}">
+            <i data-lucide="flask-conical" class="w-3.5 h-3.5 text-violet-400"></i>
+            <span>A/B 评测实验室</span>
+          </a>
+          <a href="{% url 'web:models_config' %}"
+             class="px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 {% if active_nav == 'models' %}bg-white/10 font-medium{% else %}gh-text-muted hover:bg-white/5{% endif %}">
+            <i data-lucide="cpu" class="w-3.5 h-3.5 text-cyan-400"></i>
+            <span>模型与算力</span>
+            {% if has_live_llm %}
+              <span class="w-2 h-2 rounded-full bg-emerald-400 shadow shadow-emerald-400/60" title="已接入真实推理模型"></span>
+            {% else %}
+              <span class="w-2 h-2 rounded-full bg-amber-400" title="当前使用内置零 Key 演示引擎"></span>
+            {% endif %}
+          </a>
+        </nav>
+      </div>
+
+      <!-- Right Controls: Command Palette + BYOK + Demo Dropdown + Auth + Theme Switch -->
+      <div class="flex items-center gap-2">
+        <!-- Command Palette Trigger -->
+        <button @click="openCmd()"
+                class="hidden xl:flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.03] hover:bg-white/10 text-xs gh-text-muted transition">
+          <i data-lucide="search" class="w-3.5 h-3.5"></i>
+          <kbd class="font-mono text-[10px] px-1.5 py-0.2 rounded bg-white/10 border border-white/10">⌘K</kbd>
+        </button>
+
+        <!-- Onboarding Tour Trigger -->
+        <button @click="startTour(true)"
+                title="打开新手交互式操作指引"
+                class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/[0.03] hover:bg-indigo-500/15 hover:border-indigo-500/35 text-xs gh-text-muted hover:text-indigo-300 transition">
+          <i data-lucide="help-circle" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline">指引</span>
+        </button>
+
+        <!-- Browser BYOK Key Capsule -->
+        <button @click="openByokModal()" data-tour="nav-keys"
+                title="使用你自己的 API Key（仅存于浏览器本地，不落库）"
+                class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition"
+                :class="byokActive() ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'border-white/10 bg-white/[0.03] hover:bg-white/10 gh-text-muted'">
+          <i data-lucide="key-round" class="w-3.5 h-3.5"></i>
+          <span class="hidden sm:inline" x-text="byokActive() ? 'BYOK 已启用' : '自带 Key'"></span>
+          <span x-show="byokActive()" class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+        </button>
+
+        <!-- One-click Demo Dropdown Capsule -->
+        <div class="relative" x-data="{ open: false }" @click.outside="open = false">
+          <button @click="open = !open"
+                  class="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs sm:text-sm font-medium bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/35 transition">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5 text-indigo-400"></i>
+            <span>体验样例</span>
+            <i data-lucide="chevron-down" class="w-3.5 h-3.5 transition-transform" :class="open ? 'rotate-180' : ''"></i>
+          </button>
+
+          <div x-show="open" x-cloak
+               x-transition:enter="transition ease-out duration-150"
+               x-transition:enter-start="opacity-0 translate-y-1 scale-95"
+               x-transition:enter-end="opacity-100 translate-y-0 scale-100"
+               class="absolute right-0 mt-2 w-80 rounded-xl gh-surface shadow-2xl p-1.5 z-50">
+            <div class="px-3 py-1.5 text-[11px] font-mono uppercase tracking-wider gh-text-subtle">
+              3 秒查看完整立项评审闭环
+            </div>
+            {% for item in demo_catalog %}
+            <button @click="open = false; loadDemo('{{ item.slug }}')"
+                    class="w-full text-left px-3 py-2.5 rounded-lg hover:bg-white/5 transition flex items-start justify-between gap-3 group">
+              <div>
+                <div class="text-sm font-medium group-hover:text-indigo-400 transition">{{ item.title }}</div>
+                <div class="text-xs gh-text-muted mt-0.5">{{ item.subtitle }}</div>
+              </div>
+              <span class="shrink-0 text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/5 border border-white/10 gh-text-muted">
+                {{ item.badge }}
+              </span>
+            </button>
+            {% endfor %}
+          </div>
+        </div>
+
+        <!-- Auth Control: Guest Login Button or User Menu -->
+        {% if request.user.is_authenticated %}
+        <div class="relative" x-data="{ open: false }" @click.outside="open = false">
+          <button @click="open = !open"
+                  class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-indigo-500/35 bg-indigo-500/10 hover:bg-indigo-500/20 text-xs font-medium text-indigo-300 transition">
+            <span class="w-5 h-5 rounded-full bg-indigo-500 text-white font-mono text-[11px] flex items-center justify-center uppercase">
+              {{ request.user.username|slice:":1" }}
+            </span>
+            <span class="hidden sm:inline max-w-[90px] truncate">{{ request.user.username }}</span>
+          </button>
+          <div x-show="open" x-cloak
+               class="absolute right-0 mt-2 w-56 rounded-xl gh-surface shadow-2xl p-1.5 z-50 text-xs">
+            <div class="px-3 py-2 border-b border-white/10">
+              <div class="font-semibold">{{ request.user.username }}</div>
+              <div class="text-[11px] gh-text-subtle mt-0.5">私有策划案与云端密钥已隔离保护</div>
+            </div>
+            <a href="{% url 'web:models_config' %}" class="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-white/5 gh-text-muted">
+              <i data-lucide="shield-check" class="w-3.5 h-3.5 text-emerald-400"></i>
+              <span>我的云端加密密钥库</span>
+            </a>
+            <button @click="logoutUser()" class="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-rose-500/10 text-rose-400">
+              <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+              <span>退出登录</span>
+            </button>
+          </div>
+        </div>
+        {% else %}
+        <button @click="openAuthModal('login')"
+                class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/15 hover:bg-white/10 text-xs font-medium transition">
+          <i data-lucide="user" class="w-3.5 h-3.5"></i>
+          <span>登录 / 注册</span>
+        </button>
+        {% endif %}
+
+        <!-- Theme Toggle -->
+        <button @click="toggleTheme()"
+                title="切换深色工作台 / 浅色阅读模式"
+                class="p-2 rounded-lg border border-white/10 hover:bg-white/5 transition gh-text-muted">
+          <i data-lucide="sun" class="w-4 h-4" x-show="!isLight"></i>
+          <i data-lucide="moon" class="w-4 h-4" x-show="isLight" x-cloak></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content (no z-index stacking context trap so spotlight targets rise above tour backdrop) -->
+  <main class="flex-1 relative">
+    {% block content %}{% endblock %}
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-white/10 py-4 mt-12 relative no-print">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs gh-text-subtle">
+      <div>GameHelper · 面向独立游戏开发者与小团队的 AI 原生立项评审与最小原型收敛工具（不做策划案扩写，只做收敛、减法与证伪）</div>
+      <div class="font-mono flex items-center gap-3">
+        <span>Django + LangChain + uv</span>
+        <span>·</span>
+        <a href="{% url 'web:eval_lab' %}" class="hover:text-violet-400 transition">A/B Eval Lab</a>
+        <span>·</span>
+        <a href="{% url 'web:models_config' %}" class="hover:text-indigo-400 transition">
+          {% if has_live_llm %}Live LLM Ready{% else %}Demo Simulator Mode{% endif %}
+        </a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Global Command Palette (⌘K) -->
+  <div x-show="cmd.open" x-cloak
+       x-transition:enter="transition ease-out duration-150"
+       x-transition:enter-start="opacity-0"
+       x-transition:enter-end="opacity-100"
+       @click.self="cmd.open = false"
+       class="fixed inset-0 z-50 flex items-start justify-center pt-[14vh] px-4 bg-black/65 backdrop-blur-sm no-print">
+    <div class="w-full max-w-lg rounded-2xl gh-surface overflow-hidden shadow-2xl border border-white/15">
+      <div class="flex items-center gap-3 px-4 py-3 border-b border-white/10">
+        <i data-lucide="terminal" class="w-4 h-4 text-indigo-400"></i>
+        <input x-ref="cmdInput" x-model="cmd.query" type="text"
+               placeholder="搜索页面、示范案例或快捷操作…"
+               class="w-full bg-transparent text-sm focus:outline-none" />
+        <kbd class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white/10 gh-text-subtle">ESC</kbd>
+      </div>
+      <div class="p-2 max-h-80 overflow-y-auto space-y-1">
+        <template x-for="item in filteredCommands()" :key="item.id">
+          <button type="button" @click="runCommand(item)"
+                  class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-indigo-500/15 transition flex items-center justify-between gap-3 group">
+            <div class="flex items-center gap-2.5">
+              <span class="text-xs font-mono px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-indigo-300" x-text="item.tag"></span>
+              <span class="text-sm font-medium group-hover:text-indigo-300" x-text="item.label"></span>
+            </div>
+            <span class="text-[11px] gh-text-subtle" x-text="item.hint"></span>
+          </button>
+        </template>
+        <div x-show="filteredCommands().length === 0" class="py-6 text-center text-xs gh-text-subtle">
+          未找到匹配的快捷命令
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Browser BYOK Modal (Guest Zero-Persistence Key Configuration) -->
+  <div x-show="byok.open" x-cloak @click.self="byok.open = false"
+       class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm no-print">
+    <div class="w-full max-w-xl rounded-2xl gh-surface gh-accent-top overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 border-b border-white/10 flex items-center justify-between">
+        <div>
+          <div class="flex items-center gap-2">
+            <i data-lucide="key-round" class="w-4 h-4 text-emerald-400"></i>
+            <h3 class="text-base font-semibold">自带 API Key（浏览器本地 BYOK）</h3>
+          </div>
+          <p class="text-xs gh-text-muted mt-0.5">
+            密钥仅保存在当前浏览器 <code class="font-mono">localStorage</code>，随单次请求透传推理，服务端绝不落库。关闭开关即自动回退平台默认算力。
+          </p>
+        </div>
+        <button @click="byok.open = false" class="p-1.5 rounded-lg hover:bg-white/10 gh-text-muted">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4 text-xs">
+        <!-- Explicit Security Guarantee Notice -->
+        <div class="rounded-xl p-3 bg-emerald-500/10 border border-emerald-500/30 flex items-start gap-2.5">
+          <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400 shrink-0 mt-0.5"></i>
+          <div class="space-y-1 text-[11px] leading-relaxed">
+            <div class="font-semibold text-emerald-300">你的密钥如何被保护？</div>
+            <div class="gh-text-muted">
+              ① 仅保存在当前浏览器本地 <code class="font-mono">localStorage</code>，<strong>绝不写入服务器数据库、绝不记录日志</strong>；
+              ② 仅在你点击评审时随单次请求进入内存调用目标模型，结束后即释放；
+              ③ 在公用电脑上使用完毕后，点左下角「清空本地密钥」即可秒级抹除。
+              <a href="{% url 'web:models_config' %}#security-architecture" class="text-emerald-300 underline ml-1">查看完整安全说明 →</a>
+            </div>
+          </div>
+        </div>
+
+        <label class="flex items-center justify-between p-3 rounded-xl gh-surface-2 cursor-pointer">
+          <div>
+            <div class="text-sm font-medium">启用浏览器本地 BYOK 覆盖</div>
+            <div class="text-[11px] gh-text-subtle">开启后，所有立项评审将优先使用下方你填写的 Key</div>
+          </div>
+          <input type="checkbox" x-model="byok.data.enabled" class="w-4 h-4 accent-emerald-500" />
+        </label>
+
+        <!-- Primary BYOK (Gameplay + Clarifier, or All Roles if Secondary empty) -->
+        <div class="space-y-2.5 p-3.5 rounded-xl gh-surface-2">
+          <div class="font-semibold text-violet-300 flex items-center justify-between">
+            <span>主模型（核心玩法评审 · 若不填副模型则承担全部角色）</span>
+            <button type="button" @click="testByokSlot('primary')" :disabled="byok.testing"
+                    class="px-2 py-0.5 rounded border border-white/15 hover:bg-white/10 font-mono text-[11px] text-slate-200">
+              <span x-text="byok.testing ? '测试中…' : '测试连通'"></span>
+            </button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <input x-model="byok.data.primary.base_url" placeholder="Base URL（如 https://api.deepseek.com/v1）" class="rounded-lg px-3 py-2 font-mono gh-input" />
+            <input x-model="byok.data.primary.model_name" placeholder="模型名（如 deepseek-chat）" class="rounded-lg px-3 py-2 font-mono gh-input" />
+          </div>
+          <input type="password" x-model="byok.data.primary.api_key" placeholder="API Key（sk-... / ms-...）" class="w-full rounded-lg px-3 py-2 font-mono gh-input" />
+        </div>
+
+        <!-- Optional Secondary BYOK (Feasibility + Synthesizer) -->
+        <div class="space-y-2.5 p-3.5 rounded-xl gh-surface-2">
+          <div class="font-semibold text-cyan-300 flex items-center justify-between">
+            <span>副模型（可选 · 制作可行性 & 裁判汇总，组成异构双模型）</span>
+            <button type="button" x-show="byok.data.secondary.api_key" @click="testByokSlot('secondary')" :disabled="byok.testing"
+                    class="px-2 py-0.5 rounded border border-white/15 hover:bg-white/10 font-mono text-[11px] text-slate-200">
+              测试连通
+            </button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <input x-model="byok.data.secondary.base_url" placeholder="Base URL（留空则复用主模型）" class="rounded-lg px-3 py-2 font-mono gh-input" />
+            <input x-model="byok.data.secondary.model_name" placeholder="模型名（如 gpt-4o-mini / qwen-plus）" class="rounded-lg px-3 py-2 font-mono gh-input" />
+          </div>
+          <input type="password" x-model="byok.data.secondary.api_key" placeholder="副模型 API Key（可选）" class="w-full rounded-lg px-3 py-2 font-mono gh-input" />
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-2">
+        <button type="button" @click="clearByok()" class="px-3 py-1.5 rounded-lg text-xs text-rose-400 hover:bg-rose-500/10 transition">
+          清空本地密钥
+        </button>
+        <div class="flex items-center gap-2">
+          {% if request.user.is_authenticated %}
+          <button type="button" @click="syncByokToCloud()"
+                  class="px-3 py-1.5 rounded-lg text-xs border border-indigo-500/40 text-indigo-300 hover:bg-indigo-500/15 transition">
+            同步到云端加密库
+          </button>
+          {% endif %}
+          <button type="button" @click="saveByok()"
+                  class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition">
+            保存到当前浏览器
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Lightweight Auth Modal (Optional Login / Register) -->
+  <div x-show="auth.open" x-cloak @click.self="auth.open = false"
+       class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm no-print">
+    <div class="w-full max-w-md rounded-2xl gh-surface gh-accent-top overflow-hidden shadow-2xl">
+      <div class="px-5 pt-5 pb-3 flex items-center justify-between">
+        <div class="inline-flex p-1 rounded-xl gh-surface-2">
+          <button type="button" @click="auth.tab = 'login'; auth.error = ''"
+                  class="px-4 py-1.5 rounded-lg text-xs font-medium transition"
+                  :class="auth.tab === 'login' ? 'bg-indigo-500 text-white' : 'gh-text-muted'">登录账号</button>
+          <button type="button" @click="auth.tab = 'register'; auth.error = ''"
+                  class="px-4 py-1.5 rounded-lg text-xs font-medium transition"
+                  :class="auth.tab === 'register' ? 'bg-indigo-500 text-white' : 'gh-text-muted'">注册新账号</button>
+        </div>
+        <button @click="auth.open = false" class="p-1.5 rounded-lg hover:bg-white/10 gh-text-muted">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <form @submit.prevent="submitAuth()" class="px-5 pb-5 space-y-3.5">
+        <p class="text-xs gh-text-muted leading-relaxed">
+          评委与游客无需登录即可直接体验。注册登录后，你的策划案与历史报告将仅自己可见，且个人 API Key 在入库前会经服务端 <strong class="text-indigo-300">Fernet（AES-128 + HMAC-SHA256）</strong> 加密保护，永不存储或回显明文。
+        </p>
+
+        <div class="space-y-2.5 text-sm">
+          <input x-model="auth.username" required minlength="2" maxlength="32" placeholder="用户名（2~32 字符）"
+                 class="w-full rounded-xl px-3.5 py-2.5 gh-input" />
+          <input type="password" x-model="auth.password" required minlength="6" placeholder="密码（至少 6 位）"
+                 class="w-full rounded-xl px-3.5 py-2.5 gh-input" />
+          <input x-show="auth.tab === 'register'" type="email" x-model="auth.email" placeholder="邮箱（可选）"
+                 class="w-full rounded-xl px-3.5 py-2.5 gh-input" />
+        </div>
+
+        <div x-show="auth.error" class="text-xs text-rose-400 font-mono" x-text="auth.error"></div>
+
+        <button type="submit" :disabled="auth.submitting"
+                class="w-full py-2.5 rounded-xl bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-white text-sm font-medium shadow-lg shadow-indigo-500/20 transition">
+          <span x-text="auth.submitting ? '处理中…' : (auth.tab === 'login' ? '立即登录' : '创建私有空间并登录')"></span>
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Interactive Context-Aware Guided Tour Modal / Spotlight Card -->
+  <template x-if="tour.open">
+    <div class="no-print">
+      <!-- Dim Backdrop (z-index: 70, below spotlight target z-index: 80 and popover z-index: 95) -->
+      <div class="fixed inset-0 bg-black/65 backdrop-blur-[2px]"
+           style="z-index: 70;"
+           @click="closeTour()"></div>
+
+      <!-- Floating Tour Popover Card (always topmost at z-index: 95) -->
+      <div class="fixed bottom-6 left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-6 w-[calc(100vw-2rem)] sm:w-[420px]"
+           style="z-index: 95;">
+        <div class="gh-surface gh-accent-top rounded-2xl overflow-hidden shadow-2xl border border-indigo-500/50 gh-fade-in">
+          <div class="px-5 py-3.5 border-b border-white/10 flex items-center justify-between gap-2 bg-indigo-500/15">
+            <div class="flex items-center gap-2">
+              <span class="font-mono text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-500 text-white"
+                    x-text="'STEP ' + (tour.step + 1) + ' / ' + tour.steps.length"></span>
+              <span class="text-xs font-medium text-indigo-300" x-text="tourCurrent().badge"></span>
+            </div>
+            <button type="button" @click="closeTour()" class="p-1 rounded-lg hover:bg-white/10 gh-text-muted" title="关闭指引">
+              <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+          </div>
+
+          <div class="p-5 space-y-3">
+            <h3 class="text-base font-semibold" x-text="tourCurrent().title"></h3>
+            <p class="text-xs sm:text-sm gh-text-muted leading-relaxed" x-text="tourCurrent().desc"></p>
+
+            <div x-show="tourCurrent().tip" class="rounded-xl p-2.5 gh-surface-2 text-[11px] gh-text-muted flex items-start gap-2">
+              <i data-lucide="lightbulb" class="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5"></i>
+              <span x-text="tourCurrent().tip"></span>
+            </div>
+
+            <!-- Quick Action inside Tour Step (optional) -->
+            <div x-show="tourCurrent().demoSlug" class="pt-1">
+              <button type="button" @click="closeTour(); loadDemo(tourCurrent().demoSlug)"
+                      class="w-full py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/35 text-indigo-300 text-xs font-medium transition flex items-center justify-center gap-1.5">
+                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                <span x-text="tourCurrent().demoLabel || '立即体验内置示范案例'"></span>
+              </button>
+            </div>
+          </div>
+
+          <div class="px-5 py-3.5 border-t border-white/10 flex items-center justify-between gap-2">
+            <!-- Step Dots -->
+            <div class="flex items-center gap-1.5">
+              <template x-for="(s, idx) in tour.steps" :key="idx">
+                <button type="button" @click="goTourStep(idx)"
+                        class="h-1.5 rounded-full transition-all"
+                        :class="idx === tour.step ? 'w-5 bg-indigo-400' : 'w-1.5 bg-white/20 hover:bg-white/40'"></button>
+              </template>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <button type="button" x-show="tour.step > 0" @click="goTourStep(tour.step - 1)"
+                      class="px-3 py-1.5 rounded-lg text-xs border border-white/15 hover:bg-white/5 gh-text-muted transition">
+                上一步
+              </button>
+              <button type="button" x-show="tour.step === 0" @click="closeTour()"
+                      class="px-3 py-1.5 rounded-lg text-xs gh-text-subtle hover:text-slate-200 transition">
+                跳过
+              </button>
+              <button type="button" @click="nextTourStep()"
+                      class="px-4 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-medium transition">
+                <span x-text="tour.step < tour.steps.length - 1 ? '下一步 →' : '完成，开始体验'"></span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <!-- Global Toast -->
+  <div x-show="toast.show" x-cloak
+       x-transition:enter="transition ease-out duration-200"
+       x-transition:enter-start="opacity-0 translate-y-2"
+       x-transition:enter-end="opacity-100 translate-y-0"
+       x-transition:leave="transition ease-in duration-150"
+       x-transition:leave-start="opacity-100"
+       x-transition:leave-end="opacity-0"
+       class="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl gh-surface shadow-2xl border flex items-center gap-2.5 text-sm no-print"
+       :class="toast.type === 'error' ? 'border-rose-500/40 text-rose-300' : 'border-emerald-500/40 text-emerald-300'">
+    <i data-lucide="check-circle-2" class="w-4 h-4 shrink-0" x-show="toast.type !== 'error'"></i>
+    <i data-lucide="alert-circle" class="w-4 h-4 shrink-0" x-show="toast.type === 'error'"></i>
+    <span x-text="toast.message"></span>
+  </div>
+
+  <script>
+    const BYOK_STORAGE_KEY = 'gh_byok_v1';
+
+    function loadByokConfig() {
+      try {
+        const raw = localStorage.getItem(BYOK_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return {
+            enabled: !!parsed.enabled,
+            primary: { base_url: '', model_name: '', api_key: '', ...(parsed.primary || {}) },
+            secondary: { base_url: '', model_name: '', api_key: '', ...(parsed.secondary || {}) },
+          };
+        }
+      } catch (_) {}
+      return {
+        enabled: false,
+        primary: { base_url: '', model_name: '', api_key: '' },
+        secondary: { base_url: '', model_name: '', api_key: '' },
+      };
+    }
+
+    window.getByokHeaders = function() {
+      const cfg = loadByokConfig();
+      if (!cfg.enabled) return {};
+      if (!(cfg.primary && cfg.primary.api_key) && !(cfg.secondary && cfg.secondary.api_key)) return {};
+      const jsonStr = JSON.stringify(cfg);
+      const b64 = btoa(unescape(encodeURIComponent(jsonStr)));
+      return { 'X-GH-BYOK-Config': b64 };
+    };
+
+    function globalShell() {
+      return {
+        isLight: document.documentElement.classList.contains('light'),
+        toast: { show: false, message: '', type: 'success', timer: null },
+        byok: {
+          open: false,
+          testing: false,
+          data: loadByokConfig(),
+        },
+        auth: {
+          open: false,
+          tab: 'login',
+          username: '',
+          password: '',
+          email: '',
+          error: '',
+          submitting: false,
+        },
+        tour: {
+          open: false,
+          step: 0,
+          steps: [],
+          activeEl: null,
+        },
+        cmd: {
+          open: false,
+          query: '',
+          items: [
+            { id: 'tour-start', tag: 'HELP', label: '启动新手交互式操作指引', hint: 'Tour', startTour: true },
+            { id: 'nav-home', tag: 'NAV', label: '立项评审工作台', hint: '/', action: () => window.location.href = '/' },
+            { id: 'nav-eval', tag: 'NAV', label: 'A/B 质量评测实验室', hint: '/eval/', action: () => window.location.href = '/eval/' },
+            { id: 'nav-models', tag: 'NAV', label: '模型与密钥管理（BYOK / 云端加密 / DGX Spark）', hint: '/models/', action: () => window.location.href = '/models/' },
+            { id: 'open-byok', tag: 'KEY', label: '配置浏览器本地自带 API Key (BYOK)', hint: 'localStorage', openByok: true },
+            { id: 'demo-v1', tag: 'DEMO', label: '载入《魔法合租屋》v1 初评报告', hint: 'CUT SCOPE', demo: 'magic-sharehouse-v1' },
+            { id: 'demo-v2', tag: 'DEMO', label: '载入《魔法合租屋》v1 → v2 复评 Diff', hint: 'GO PROTOTYPE', demo: 'magic-sharehouse-v2' },
+            { id: 'demo-cmp', tag: 'DEMO', label: '载入三候选题材横向对比 PK', hint: 'COMPARE', demo: 'compare-three-ideas' },
+            { id: 'theme', tag: 'UI', label: '切换深色工作台 / 浅色阅读模式', hint: 'Theme', toggleTheme: true },
+          ],
+        },
+        init() {
+          window.addEventListener('gh-toast', (e) => {
+            this.showToast(e.detail.message, e.detail.type || 'success');
+          });
+          window.addEventListener('gh-open-byok', () => this.openByokModal());
+          window.addEventListener('gh-open-auth', (e) => this.openAuthModal((e.detail && e.detail.tab) || 'login'));
+          window.addEventListener('gh-start-tour', () => this.startTour(true));
+          this.$nextTick(() => {
+            lucide.createIcons();
+            // Auto-launch gentle onboarding tour once on first visit to workspace
+            if (window.location.pathname === '/' && !localStorage.getItem('gh_tour_seen_v1')) {
+              setTimeout(() => this.startTour(false), 600);
+            }
+          });
+        },
+        buildTourSteps() {
+          const path = window.location.pathname;
+          if (path.includes('/diff/')) {
+            return [
+              {
+                badge: '改稿复评 Diff',
+                target: '[data-tour="diff-summary"]',
+                title: '一目了然查看 v1 风险销项进度',
+                desc: '顶部分段进度条实时统计上一轮遗留风险中「已解决 / 部分缓解 / 仍未解决」的比例，并给出是否已满足启动最小原型的明确判定。',
+                tip: '点击右上角「导出复评 Diff .md」可直接贴进团队 PR 或复盘文档。',
+              },
+              {
+                badge: '逐条流转与溯源',
+                target: '[data-tour="diff-cards"]',
+                title: '每条风险流转都附带 v2 原文证据',
+                desc: '左侧显示 v1 原始风险，中间是状态流转徽章（如 Blocker → Resolved），右侧列出 v2 新版策划案的核验依据。点击 [SEC-XX] 可在右侧原文抽屉平滑定位高亮。',
+                tip: '如果改稿中不慎引入新范围，下方「新增风险 (New)」会自动预警。',
+              },
+            ];
+          }
+          if (path.startsWith('/runs/')) {
+            return [
+              {
+                badge: '立项裁决横幅',
+                target: '[data-tour="report-verdict"]',
+                title: '先看裁决结论与双视角环形评分',
+                desc: '顶部直接给出 GO / CUT SCOPE / PIVOT 裁决与一句话优先建议，右侧环形仪表盘分别展示「核心玩法分」「制作可行性分」与「引用溯源核验率」。',
+                tip: '支持右上角「导出报告 .md」与「打印 / PDF」。',
+              },
+              {
+                badge: '双栏联动溯源',
+                target: '[data-tour="report-tabs"]',
+                title: '切换三大视角，点击 [SEC-XX] 双向定位原文',
+                desc: '依次查看「删减清单（悬停删除线）」「风险雷达」与「专家分歧擂台」。点击任意 [SEC-XX] 标签，右侧原文抽屉会自动滚动并琥珀色闪烁 2 秒；点击右侧的 R-01 徽章也可反向定位风险！',
+                tip: '裁判绝不和稀泥，玩法与可行性冲突都会保留在「专家分歧擂台」。',
+              },
+              {
+                badge: '最小原型任务单',
+                target: '[data-tour="report-prototype"]',
+                title: '可直接开工的原型切片 & 改稿复评闭环',
+                desc: '原型任务单明确列出 Scope In / Scope Out 与可量化验收条件（勾选状态自动云端保存），支持一键复制为 Markdown 任务单；改完策划案后点右上角「提交改稿复评 (v2)」即可自动比对风险销项。',
+                tip: '想直接看 v1 → v2 复评效果？点击下方按钮一键跳转！',
+                demoSlug: 'magic-sharehouse-v2',
+                demoLabel: '立即查看《魔法合租屋》v1 → v2 复评 Diff',
+              },
+            ];
+          }
+          if (path.startsWith('/eval/')) {
+            return [
+              {
+                badge: 'A/B 评测实验室',
+                target: null,
+                title: '验证多模型并行对比单模型的真实收益',
+                desc: '点击「一键运行 A/B 对照评测」，系统会在同一批历史策划案上运行三组策略（单模型直出 / 单模型三角色 / 异构双模型并行），并在下方并排展示风险检出深度、分歧保留数与引用准确率。',
+                tip: '支持一键下载 CSV 指标表与 Markdown 人工盲测评分模板。',
+              },
+            ];
+          }
+          if (path.startsWith('/models/')) {
+            return [
+              {
+                badge: '三级密钥与安全',
+                target: '#security-architecture',
+                title: '透明可控的三级密钥路由与防泄露保护',
+                desc: '① 浏览器本地 BYOK 仅存 localStorage 零落库；② 登录后可用 Fernet 加密同步个人云端私钥；③ 评委与游客免登录默认使用平台公共算力池，每条配置均支持一键「测试连通」。',
+                tip: '也支持单台 DGX Spark 本地 vLLM 一体化私有部署。',
+              },
+            ];
+          }
+          // Default: Workspace 5-step guided tour
+          return [
+            {
+              badge: '欢迎使用 GameHelper',
+              target: '[data-tour="demo-pills"]',
+              title: '第 1 步：3 秒体验内置完整示范案例',
+              desc: '第一次打开不想先写文档？直接点击这里的三颗样例胶囊，3 秒即可查看《魔法合租屋》从「初稿范围爆炸被砍」到「改稿 v2 通过复评」以及「三候选题材横向 PK」的完整报告。',
+              tip: '也可以点下方按钮直接打开《魔法合租屋》v1 初评报告。',
+              demoSlug: 'magic-sharehouse-v1',
+              demoLabel: '3 秒直达《魔法合租屋》v1 初评报告',
+            },
+            {
+              badge: '模式与硬约束',
+              target: '[data-tour="constraints-bar"]',
+              title: '第 2 步：选定评审模式与团队硬约束',
+              desc: '顶部可切换「单方案深评」或「多候选横向对比（2~3 个点子同场 PK）」。下方填入团队人数、开发天数、目标平台与附加约束（如无专职美术），所有 AI 裁决都会死守这组边界。',
+              tip: 'GameHelper 严禁把创意扩写成万字设定集，只帮你做减法与证伪。',
+            },
+            {
+              badge: '输入与文档锚定',
+              target: '[data-tour="editor-area"]',
+              title: '第 3 步：粘贴创意 / 完整策划案或导入 .md',
+              desc: '输入「一句话创意」会自动弹出 3~4 个关键追问帮你想清核心循环；粘贴完整 Markdown 策划案或上传 .md/.txt 文件，系统会自动切分 [SEC-01] 原文锚点供后续精准引用。',
+              tip: '点击右上角「填入一句话创意示例」或「填入三候选 PK 示例」可一键填充测试。',
+            },
+            {
+              badge: '双视角并行流水线',
+              target: '[data-tour="launch-bar"]',
+              title: '第 4 步：启动双视角并行评审与实时 SSE 看板',
+              desc: '点击「开始立项评审」后，Reviewer A（核心玩法）与 Reviewer B（制作可行性）将并行独立分析，最后由裁判节点保留分歧并生成带可量化验收条件的最小原型任务单。',
+              tip: '点击「模型路由 ▾」还可按角色指定模型或切换 DGX Spark 省显存模式。',
+            },
+            {
+              badge: '密钥安全与私有空间',
+              target: '[data-tour="nav-keys"]',
+              inHeader: true,
+              title: '第 5 步：免登录直接体验，或随时切换你自己的 Key',
+              desc: '评委与游客免登录即可直接体验平台配置的双模型算力。如需使用自己的 API Key，点顶栏「自带 Key」可零落库本地透传；注册登录后还能 Fernet 加密同步私钥并私密隔离个人策划案。',
+              tip: '随时按 ⌘K (Ctrl+K) 唤起全局命令面板，或点顶栏「? 指引」重温教程。',
+            },
+          ];
+        },
+        tourCurrent() {
+          return this.tour.steps[this.tour.step] || { badge: '', title: '', desc: '', tip: '' };
+        },
+        clearTourHighlight() {
+          if (this.tour.activeEl) {
+            this.tour.activeEl.classList.remove('gh-tour-target');
+            this.tour.activeEl = null;
+          }
+        },
+        applyTourHighlight() {
+          this.clearTourHighlight();
+          const cur = this.tourCurrent();
+          if (cur && cur.target) {
+            const el = document.querySelector(cur.target);
+            if (el) {
+              el.classList.add('gh-tour-target');
+              el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              this.tour.activeEl = el;
+            }
+          }
+          this.$nextTick(() => lucide.createIcons());
+        },
+        startTour(force) {
+          this.tour.steps = this.buildTourSteps();
+          this.tour.step = 0;
+          this.tour.open = true;
+          this.$nextTick(() => this.applyTourHighlight());
+        },
+        goTourStep(idx) {
+          this.tour.step = Math.max(0, Math.min(idx, this.tour.steps.length - 1));
+          this.$nextTick(() => this.applyTourHighlight());
+        },
+        nextTourStep() {
+          if (this.tour.step < this.tour.steps.length - 1) {
+            this.goTourStep(this.tour.step + 1);
+          } else {
+            this.closeTour();
+            this.showToast('导览完成！祝你的游戏立项顺利收敛');
+          }
+        },
+        closeTour() {
+          this.tour.open = false;
+          this.clearTourHighlight();
+          localStorage.setItem('gh_tour_seen_v1', '1');
+        },
+        byokActive() {
+          return !!(this.byok.data.enabled && (this.byok.data.primary.api_key || this.byok.data.secondary.api_key));
+        },
+        openByokModal() {
+          this.byok.data = loadByokConfig();
+          this.byok.open = true;
+          this.$nextTick(() => lucide.createIcons());
+        },
+        saveByok() {
+          localStorage.setItem(BYOK_STORAGE_KEY, JSON.stringify(this.byok.data));
+          this.byok.open = false;
+          window.dispatchEvent(new CustomEvent('gh-byok-updated'));
+          this.showToast(this.byokActive() ? '已启用浏览器本地 BYOK 密钥（不落库）' : '已保存本地 BYOK 设置');
+        },
+        clearByok() {
+          localStorage.removeItem(BYOK_STORAGE_KEY);
+          this.byok.data = loadByokConfig();
+          window.dispatchEvent(new CustomEvent('gh-byok-updated'));
+          this.showToast('已彻底清空浏览器本地密钥');
+        },
+        async testByokSlot(slot) {
+          const cfg = this.byok.data[slot];
+          if (!cfg.base_url || !cfg.model_name || !cfg.api_key) {
+            return this.showToast('请先填写 Base URL、模型名和 API Key', 'error');
+          }
+          this.byok.testing = true;
+          try {
+            const resp = await fetch('/api/models/byok/test/', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(cfg),
+            });
+            const data = await resp.json();
+            this.showToast(data.ok ? `BYOK 连通成功 (${data.latency_ms}ms)` : (data.detail || '测试失败'), data.ok ? 'success' : 'error');
+          } catch (err) {
+            this.showToast(err.message, 'error');
+          } finally {
+            this.byok.testing = false;
+          }
+        },
+        async syncByokToCloud() {
+          const p = this.byok.data.primary;
+          const s = this.byok.data.secondary;
+          let synced = 0;
+          try {
+            if (p.base_url && p.model_name && p.api_key) {
+              const r = await fetch('/api/models/user-profile/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: `我的主模型 (${p.model_name})`, base_url: p.base_url, model_name: p.model_name, api_key: p.api_key, default_role: 'gameplay' }),
+              });
+              if (r.ok) synced++;
+            }
+            if (s.base_url && s.model_name && s.api_key) {
+              const r = await fetch('/api/models/user-profile/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: `我的副模型 (${s.model_name})`, base_url: s.base_url, model_name: s.model_name, api_key: s.api_key, default_role: 'feasibility' }),
+              });
+              if (r.ok) synced++;
+            }
+            if (synced > 0) {
+              this.showToast(`已将 ${synced} 套密钥以 Fernet 加密同步到云端！`);
+              setTimeout(() => window.location.reload(), 600);
+            } else {
+              this.showToast('请先填写完整的本地密钥配置', 'error');
+            }
+          } catch (err) {
+            this.showToast(err.message, 'error');
+          }
+        },
+        openAuthModal(tab = 'login') {
+          this.auth.tab = tab;
+          this.auth.error = '';
+          this.auth.open = true;
+          this.$nextTick(() => lucide.createIcons());
+        },
+        async submitAuth() {
+          this.auth.submitting = true;
+          this.auth.error = '';
+          try {
+            const url = this.auth.tab === 'register' ? '/api/auth/register/' : '/api/auth/login/';
+            const resp = await fetch(url, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                username: this.auth.username,
+                password: this.auth.password,
+                email: this.auth.email,
+              }),
+            });
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.error || '认证失败');
+            this.auth.open = false;
+            const extra = data.adopted_projects ? `（已自动认领 ${data.adopted_projects} 个当前草稿）` : '';
+            this.showToast(`欢迎回来，${data.username}${extra}`);
+            setTimeout(() => window.location.reload(), 450);
+          } catch (err) {
+            this.auth.error = err.message;
+          } finally {
+            this.auth.submitting = false;
+          }
+        },
+        async logoutUser() {
+          await fetch('/api/auth/logout/', { method: 'POST' });
+          window.location.href = '/';
+        },
+        openCmd() {
+          this.cmd.open = true;
+          this.cmd.query = '';
+          this.$nextTick(() => {
+            if (this.$refs.cmdInput) this.$refs.cmdInput.focus();
+            lucide.createIcons();
+          });
+        },
+        filteredCommands() {
+          const q = (this.cmd.query || '').trim().toLowerCase();
+          if (!q) return this.cmd.items;
+          return this.cmd.items.filter(i =>
+            i.label.toLowerCase().includes(q) || i.tag.toLowerCase().includes(q) || i.hint.toLowerCase().includes(q)
+          );
+        },
+        runCommand(item) {
+          this.cmd.open = false;
+          if (item.startTour) return this.startTour(true);
+          if (item.openByok) return this.openByokModal();
+          if (item.demo) return this.loadDemo(item.demo);
+          if (item.toggleTheme) return this.toggleTheme();
+          if (item.action) return item.action();
+        },
+        toggleTheme() {
+          this.isLight = !this.isLight;
+          document.documentElement.classList.toggle('light', this.isLight);
+          document.documentElement.classList.toggle('dark', !this.isLight);
+          localStorage.setItem('gh_theme', this.isLight ? 'light' : 'dark');
+          this.$nextTick(() => lucide.createIcons());
+        },
+        showToast(message, type = 'success') {
+          this.toast.message = message;
+          this.toast.type = type;
+          this.toast.show = true;
+          clearTimeout(this.toast.timer);
+          this.toast.timer = setTimeout(() => { this.toast.show = false; }, 2800);
+          this.$nextTick(() => lucide.createIcons());
+        },
+        async loadDemo(slug) {
+          this.showToast('正在载入内置示范案例…', 'success');
+          try {
+            const resp = await fetch(`/api/demo/load/${slug}/`, { method: 'POST' });
+            const data = await resp.json();
+            if (!resp.ok) throw new Error(data.error || '载入样例失败');
+            window.location.href = data.redirect_url;
+          } catch (err) {
+            this.showToast(err.message, 'error');
+          }
+        }
+      };
+    }
+
+    function notifyToast(message, type = 'success') {
+      window.dispatchEvent(new CustomEvent('gh-toast', { detail: { message, type } }));
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      if (window.lucide) lucide.createIcons();
+    });
+  </script>
+  {% block extra_scripts %}{% endblock %}
+</body>
+</html>

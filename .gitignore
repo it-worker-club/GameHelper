@@ -1,0 +1,25 @@
+# Python / uv
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# Django
+db.sqlite3
+db.sqlite3-journal
+staticfiles/
+media/
+
+# Environment & Secrets
+.env
+.env.local
+
+# Eval outputs
+eval_outputs/
+
+# macOS / Editors
+.DS_Store
+.vscode/
+.idea/

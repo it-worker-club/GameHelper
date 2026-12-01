@@ -1,0 +1,953 @@
+{% extends "web/base.html" %}
+
+{% block title %}{{ project.title }} · 评审报告 · GameHelper{% endblock %}
+
+{% block content %}
+<div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-6 space-y-5"
+     x-data="reportApp()" x-init="init()">
+
+  <!-- Top Breadcrumb & Actions -->
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-2 text-xs gh-text-muted">
+      <a href="{% url 'web:workspace' %}" class="hover:text-indigo-400 transition flex items-center gap-1">
+        <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+        <span>工作台</span>
+      </a>
+      <span>/</span>
+      <span class="font-medium text-slate-200">{{ project.title }}</span>
+      <span class="font-mono px-1.5 py-0.5 rounded bg-white/5 border border-white/10">Run #{{ run.id }}</span>
+      {% if primary_version %}
+      <span class="font-mono px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">v{{ primary_version.version_number }}</span>
+      {% endif %}
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2 no-print">
+      {% if run.status == 'completed' %}
+      <button type="button" onclick="window.print()"
+              class="px-3 py-1.5 rounded-lg text-xs font-medium border border-white/15 hover:bg-white/5 gh-text-muted transition flex items-center gap-1.5">
+        <i data-lucide="printer" class="w-3.5 h-3.5"></i>
+        <span>打印 / PDF</span>
+      </button>
+      <a href="{% url 'web:api_review_export_md' run.id %}"
+         class="px-3 py-1.5 rounded-lg text-xs font-medium border border-white/15 hover:bg-white/5 gh-text-muted transition flex items-center gap-1.5">
+        <i data-lucide="download" class="w-3.5 h-3.5"></i>
+        <span>导出报告 .md</span>
+      </a>
+      {% endif %}
+
+      {% if run.re_review_diff %}
+      <a href="{% url 'web:diff' run.id %}"
+         class="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25 transition flex items-center gap-1.5">
+        <i data-lucide="git-diff" class="w-3.5 h-3.5"></i>
+        <span>查看改稿复评 Diff</span>
+      </a>
+      {% elif follow_up_run %}
+      <a href="{% url 'web:diff' follow_up_run.id %}"
+         class="px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25 transition flex items-center gap-1.5">
+        <i data-lucide="git-compare" class="w-3.5 h-3.5"></i>
+        <span>查看 v2 复评结果</span>
+      </a>
+      {% endif %}
+
+      <button @click="openReReviewModal()"
+              class="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-indigo-500 hover:bg-indigo-400 text-white shadow shadow-indigo-500/20 transition flex items-center gap-1.5">
+        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+        <span>提交改稿复评 (v{{ primary_version.version_number|default:1|add:1 }})</span>
+      </button>
+    </div>
+  </div>
+
+  {% if run.status == 'failed' %}
+  <section class="gh-surface rounded-2xl p-6 border-rose-500/40 space-y-3">
+    <div class="flex items-center gap-2 text-rose-400 font-semibold">
+      <i data-lucide="alert-octagon" class="w-5 h-5"></i>
+      <span>评审任务执行失败 (Run #{{ run.id }})</span>
+    </div>
+    <p class="text-xs font-mono gh-text-muted whitespace-pre-wrap">{{ run.error_message|default:"未知错误，请检查模型配置或网络连通性。" }}</p>
+    <div class="flex items-center gap-3 pt-1">
+      <a href="{% url 'web:models_config' %}" class="px-3.5 py-1.5 rounded-lg text-xs bg-white/10 hover:bg-white/15">检查模型配置</a>
+      <a href="{% url 'web:workspace' %}" class="px-3.5 py-1.5 rounded-lg text-xs bg-indigo-500 text-white hover:bg-indigo-400">返回工作台重试</a>
+    </div>
+  </section>
+  {% elif run.status != 'completed' %}
+  <section class="gh-surface rounded-2xl p-6 space-y-3">
+    <div class="flex items-center gap-3">
+      <i data-lucide="loader-2" class="w-5 h-5 text-indigo-400 animate-spin"></i>
+      <div>
+        <div class="text-sm font-semibold">评审任务仍在执行中（当前状态：{{ run.get_status_display }}）</div>
+        <div class="text-xs gh-text-muted mt-0.5" x-text="liveStatusText"></div>
+      </div>
+    </div>
+  </section>
+  {% else %}
+
+  <!-- Project Version Evolution Timeline -->
+  {% if project_runs|length > 1 %}
+  <div class="flex items-center gap-2 overflow-x-auto pb-1 text-xs font-mono no-print">
+    <span class="gh-text-subtle shrink-0">版本演进：</span>
+    {% for pr in project_runs %}
+      {% if not forloop.first %}<i data-lucide="chevron-right" class="w-3.5 h-3.5 gh-text-subtle shrink-0"></i>{% endif %}
+      <a href="{% if pr.re_review_diff %}{% url 'web:diff' pr.id %}{% else %}{% url 'web:report' pr.id %}{% endif %}"
+         class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border transition {% if pr.id == run.id %}bg-indigo-500/20 border-indigo-500/50 text-indigo-300 font-semibold{% else %}bg-white/5 border-white/10 gh-text-muted hover:bg-white/10{% endif %}">
+        <span>Run #{{ pr.id }}</span>
+        <span class="opacity-70">{% if pr.re_review_diff %}复评 Diff{% else %}初评{% endif %}</span>
+      </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <!-- Verdict Banner -->
+  <section data-tour="report-verdict" class="gh-surface gh-accent-top rounded-2xl p-5 sm:p-6 relative overflow-hidden">
+    <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-6">
+      <div class="space-y-3 max-w-3xl">
+        <div class="flex flex-wrap items-center gap-2.5">
+          {% if report.verdict == 'go_with_prototype' %}
+            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300">
+              <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+              GO WITH PROTOTYPE · 可启动原型
+            </span>
+          {% elif report.verdict == 'cut_scope_first' %}
+            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-amber-500/15 border border-amber-500/40 text-amber-300">
+              <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+              CUT SCOPE FIRST · 先砍范围再开工
+            </span>
+          {% else %}
+            <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-rose-500/15 border border-rose-500/40 text-rose-300">
+              <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+              PIVOT OR DROP · 建议换题或重做
+            </span>
+          {% endif %}
+
+          {% if report.recommended_candidate %}
+            <span class="text-xs font-mono px-2.5 py-1 rounded-full bg-indigo-500/15 border border-indigo-500/35 text-indigo-300">
+              推荐胜出：{{ report.recommended_candidate }}
+            </span>
+          {% endif %}
+
+          {% if run.is_simulated %}
+            <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-white/5 border border-white/10 gh-text-muted">
+              演示模式输出
+            </span>
+          {% endif %}
+        </div>
+
+        <h1 class="text-lg sm:text-xl font-semibold leading-snug">
+          {{ report.priority_recommendation|default:"评审已完成，请查看下方结构化裁决与最小原型任务单。" }}
+        </h1>
+
+        <!-- Metadata Pills -->
+        <div class="flex flex-wrap items-center gap-2 text-[11px] font-mono gh-text-muted">
+          <span class="px-2 py-0.5 rounded bg-white/5 border border-white/10">{{ project.team_size }} 人团队 · {{ project.dev_days }} 天 · {{ project.target_platform }}</span>
+          {% if raw_roles.gameplay %}
+          <span class="px-2 py-0.5 rounded bg-violet-500/10 border border-violet-500/25 text-violet-300">
+            玩法评分 {{ raw_roles.gameplay.score }}/10 ({{ token_usage.model_labels.gameplay|default:run.gameplay_model.model_name|default:"gameplay" }})
+          </span>
+          {% endif %}
+          {% if raw_roles.feasibility %}
+          <span class="px-2 py-0.5 rounded bg-cyan-500/10 border border-cyan-500/25 text-cyan-300">
+            可行性评分 {{ raw_roles.feasibility.score }}/10 ({{ token_usage.model_labels.feasibility|default:run.feasibility_model.model_name|default:"feasibility" }})
+          </span>
+          {% endif %}
+          {% if token_usage.key_source == 'byok' %}
+          <span class="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">浏览器 BYOK 密钥</span>
+          {% elif token_usage.key_source == 'user_vault' %}
+          <span class="px-2 py-0.5 rounded bg-indigo-500/10 border border-indigo-500/30 text-indigo-300">我的云端加密私钥</span>
+          {% endif %}
+          <span class="px-2 py-0.5 rounded bg-white/5 border border-white/10">耗时 {{ run.latency_ms }}ms</span>
+          {% if token_usage.total_tokens %}
+          <span class="px-2 py-0.5 rounded bg-white/5 border border-white/10" title="输入 {{ token_usage.input_tokens }} / 输出 {{ token_usage.output_tokens }}">
+            {% if token_usage.estimated %}~{% endif %}{{ token_usage.total_tokens }} tokens
+          </span>
+          {% endif %}
+          {% if citation_stats.total %}
+          <span class="px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300">
+            引用锚定核验 {{ citation_stats.section_accuracy }}% ({{ citation_stats.valid_section }}/{{ citation_stats.total }})
+          </span>
+          {% endif %}
+        </div>
+      </div>
+
+      <!-- Visual SVG Radial Score Gauges -->
+      {% if raw_roles.gameplay or raw_roles.feasibility %}
+      <div class="flex items-center gap-4 shrink-0 self-start xl:self-center">
+        {% if raw_roles.gameplay %}
+        <div class="flex flex-col items-center gap-1 px-3 py-2 rounded-xl gh-surface-2">
+          <div class="relative w-14 h-14 flex items-center justify-center">
+            <svg class="w-14 h-14 -rotate-90" viewBox="0 0 48 48">
+              <circle cx="24" cy="24" r="19" fill="none" stroke="rgba(167,139,250,0.16)" stroke-width="4" />
+              <circle cx="24" cy="24" r="19" fill="none" stroke="#A78BFA" stroke-width="4" stroke-linecap="round"
+                      class="gh-ring-progress"
+                      stroke-dasharray="119.38"
+                      :stroke-dashoffset="119.38 * (1 - ({{ raw_roles.gameplay.score|default:0 }} / 10))" />
+            </svg>
+            <span class="absolute font-mono text-sm font-bold text-violet-300 tabular-nums">{{ raw_roles.gameplay.score }}</span>
+          </div>
+          <span class="text-[10px] font-mono text-violet-300/90">核心玩法</span>
+        </div>
+        {% endif %}
+
+        {% if raw_roles.feasibility %}
+        <div class="flex flex-col items-center gap-1 px-3 py-2 rounded-xl gh-surface-2">
+          <div class="relative w-14 h-14 flex items-center justify-center">
+            <svg class="w-14 h-14 -rotate-90" viewBox="0 0 48 48">
+              <circle cx="24" cy="24" r="19" fill="none" stroke="rgba(34,211,238,0.16)" stroke-width="4" />
+              <circle cx="24" cy="24" r="19" fill="none" stroke="#22D3EE" stroke-width="4" stroke-linecap="round"
+                      class="gh-ring-progress"
+                      stroke-dasharray="119.38"
+                      :stroke-dashoffset="119.38 * (1 - ({{ raw_roles.feasibility.score|default:0 }} / 10))" />
+            </svg>
+            <span class="absolute font-mono text-sm font-bold text-cyan-300 tabular-nums">{{ raw_roles.feasibility.score }}</span>
+          </div>
+          <span class="text-[10px] font-mono text-cyan-300/90">制作可行性</span>
+        </div>
+        {% endif %}
+
+        {% if citation_stats.total %}
+        <div class="flex flex-col items-center gap-1 px-3 py-2 rounded-xl gh-surface-2">
+          <div class="relative w-14 h-14 flex items-center justify-center">
+            <svg class="w-14 h-14 -rotate-90" viewBox="0 0 48 48">
+              <circle cx="24" cy="24" r="19" fill="none" stroke="rgba(52,211,153,0.16)" stroke-width="4" />
+              <circle cx="24" cy="24" r="19" fill="none" stroke="#34D399" stroke-width="4" stroke-linecap="round"
+                      class="gh-ring-progress"
+                      stroke-dasharray="119.38"
+                      :stroke-dashoffset="119.38 * (1 - ({{ citation_stats.section_accuracy|default:100 }} / 100))" />
+            </svg>
+            <span class="absolute font-mono text-[11px] font-bold text-emerald-300 tabular-nums">{{ citation_stats.section_accuracy|floatformat:0 }}%</span>
+          </div>
+          <span class="text-[10px] font-mono text-emerald-300/90">引用溯源</span>
+        </div>
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+  </section>
+
+  <!-- Multi-Candidate Comparison Matrix (when compare mode) -->
+  {% if report.candidate_rankings %}
+  <section class="gh-surface rounded-2xl p-5 space-y-3.5">
+    <div class="flex items-center justify-between">
+      <h2 class="text-sm font-semibold flex items-center gap-2">
+        <i data-lucide="trophy" class="w-4 h-4 text-amber-400"></i>
+        <span>多候选同约束横向 PK 排行榜</span>
+      </h2>
+      <span class="text-xs font-mono gh-text-subtle">统一约束：{{ project.team_size }} 人 / {{ project.dev_days }} 天 / {{ project.target_platform }}</span>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+      {% for item in report.candidate_rankings %}
+      <div class="rounded-xl p-4 border transition cursor-pointer {% if item.rank == 1 %}bg-indigo-500/10 border-indigo-500/45{% else %}gh-surface-2 border-white/10 hover:border-white/20{% endif %}"
+           @click="switchCandidate('{{ item.candidate_name|escapejs }}')">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="font-mono text-xs font-bold px-2 py-0.5 rounded {% if item.rank == 1 %}bg-amber-400/20 text-amber-300 border border-amber-400/40{% else %}bg-white/10 gh-text-muted{% endif %}">
+              #{{ item.rank }}
+            </span>
+            <span class="font-semibold text-sm">{{ item.candidate_name }}</span>
+          </div>
+          {% if item.verdict == 'go_with_prototype' %}
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300">GO</span>
+          {% elif item.verdict == 'cut_scope_first' %}
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300">CUT</span>
+          {% else %}
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300">DROP</span>
+          {% endif %}
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 my-3 font-mono text-xs">
+          <div class="p-2 rounded-lg bg-violet-500/10 border border-violet-500/20">
+            <div class="text-[10px] text-violet-300/80">核心玩法</div>
+            <div class="text-base font-bold text-violet-300 tabular-nums">{{ item.gameplay_score }}<span class="text-xs font-normal opacity-60">/10</span></div>
+          </div>
+          <div class="p-2 rounded-lg bg-cyan-500/10 border border-cyan-500/20">
+            <div class="text-[10px] text-cyan-300/80">制作可行性</div>
+            <div class="text-base font-bold text-cyan-300 tabular-nums">{{ item.feasibility_score }}<span class="text-xs font-normal opacity-60">/10</span></div>
+          </div>
+        </div>
+
+        <p class="text-xs gh-text-muted leading-relaxed">{{ item.one_line_summary }}</p>
+        <div class="mt-2.5 pt-2.5 border-t border-white/10 space-y-1 text-[11px]">
+          <div class="text-emerald-300/90"><span class="font-mono mr-1">+</span>{{ item.top_advantage }}</div>
+          <div class="text-rose-300/90"><span class="font-mono mr-1">!</span>{{ item.fatal_risk }}</div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  <!-- Main Dual-Pane Split View: 65% Report | 35% Fixed Anchored Source Drawer -->
+  <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+    <!-- LEFT 65% (8 cols): Structured Tabs + Linear-style Prototype Ticket -->
+    <div class="lg:col-span-8 space-y-5">
+
+      <!-- Tab Bar -->
+      <div data-tour="report-tabs" class="gh-surface rounded-2xl overflow-hidden">
+        <div class="flex border-b border-white/10 px-2 pt-2 gap-1 overflow-x-auto">
+          <button @click="activeTab = 'summary'"
+                  class="px-4 py-2.5 text-sm font-medium rounded-t-lg transition flex items-center gap-2 whitespace-nowrap border-b-2"
+                  :class="activeTab === 'summary' ? 'border-indigo-500 text-indigo-400 bg-white/5' : 'border-transparent gh-text-muted hover:text-slate-200'">
+            <i data-lucide="scissors" class="w-4 h-4"></i>
+            <span>核心结论与删减清单</span>
+            <span class="font-mono text-[11px] px-1.5 py-0.2 rounded bg-white/10">{{ report.v1_cut_list|length }}</span>
+          </button>
+
+          <button @click="activeTab = 'risks'"
+                  class="px-4 py-2.5 text-sm font-medium rounded-t-lg transition flex items-center gap-2 whitespace-nowrap border-b-2"
+                  :class="activeTab === 'risks' ? 'border-rose-500 text-rose-400 bg-white/5' : 'border-transparent gh-text-muted hover:text-slate-200'">
+            <i data-lucide="radar" class="w-4 h-4"></i>
+            <span>风险雷达</span>
+            <span class="font-mono text-[11px] px-1.5 py-0.2 rounded bg-rose-500/15 text-rose-300">{{ report.open_risks|length }}</span>
+          </button>
+
+          <button @click="activeTab = 'disagreements'"
+                  class="px-4 py-2.5 text-sm font-medium rounded-t-lg transition flex items-center gap-2 whitespace-nowrap border-b-2"
+                  :class="activeTab === 'disagreements' ? 'border-violet-400 text-violet-300 bg-white/5' : 'border-transparent gh-text-muted hover:text-slate-200'">
+            <i data-lucide="swords" class="w-4 h-4"></i>
+            <span>专家分歧擂台</span>
+            <span class="font-mono text-[11px] px-1.5 py-0.2 rounded bg-violet-500/15 text-violet-300">{{ report.disagreements|length }}</span>
+          </button>
+        </div>
+
+        <div class="p-5">
+          <!-- TAB 1: Summary & Cut List -->
+          <div x-show="activeTab === 'summary'" class="space-y-5">
+            <div>
+              <div class="flex items-center justify-between mb-3">
+                <h3 class="text-sm font-semibold flex items-center gap-2">
+                  <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                  <span>首版（MVP）必须删减清单</span>
+                </h3>
+                <span class="text-xs gh-text-subtle">悬停或点击预览删除线</span>
+              </div>
+
+              <div class="space-y-2.5">
+                {% if report.v1_cut_details %}
+                  {% for cut in report.v1_cut_details %}
+                  <div class="cut-card gh-surface-2 rounded-xl p-3.5 cursor-pointer transition hover:border-amber-500/40"
+                       x-data="{ struck: false }" :class="struck ? 'cut-active' : ''" @click="struck = !struck">
+                    <div class="flex items-start justify-between gap-3">
+                      <div class="space-y-1">
+                        <div class="text-sm font-medium flex items-center gap-2">
+                          <span class="font-mono text-xs text-amber-400">CUT-{{ forloop.counter|stringformat:"02d" }}</span>
+                          <span class="cut-strike">{{ cut.feature }}</span>
+                        </div>
+                        <p class="text-xs gh-text-muted">{{ cut.reason }}</p>
+                      </div>
+                      <span class="shrink-0 text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/25 text-amber-300">
+                        首版砍掉
+                      </span>
+                    </div>
+                    {% if cut.revisit_condition %}
+                    <div class="mt-2 pt-2 border-t border-white/10 text-[11px] gh-text-subtle">
+                      <span class="font-mono text-emerald-400/80">加回条件：</span>{{ cut.revisit_condition }}
+                    </div>
+                    {% endif %}
+                  </div>
+                  {% endfor %}
+                {% else %}
+                  {% for item in report.v1_cut_list %}
+                  <div class="cut-card gh-surface-2 rounded-xl p-3.5 cursor-pointer flex items-center justify-between gap-3">
+                    <div class="text-sm flex items-center gap-2">
+                      <span class="font-mono text-xs text-amber-400">CUT-{{ forloop.counter|stringformat:"02d" }}</span>
+                      <span class="cut-strike">{{ item }}</span>
+                    </div>
+                    <span class="text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/10 text-amber-300">首版砍掉</span>
+                  </div>
+                  {% endfor %}
+                {% endif %}
+              </div>
+            </div>
+
+            <!-- Dual Reviewer Perspectives Summary -->
+            {% if raw_roles.gameplay or raw_roles.feasibility %}
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-white/10">
+              {% if raw_roles.gameplay %}
+              <div class="rounded-xl p-4 bg-violet-500/5 border border-violet-500/25 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-semibold text-violet-300 flex items-center gap-1.5">
+                    <i data-lucide="gamepad-2" class="w-3.5 h-3.5"></i>
+                    Reviewer A · 玩法亮点与待验假设
+                  </span>
+                  <span class="font-mono text-xs text-violet-300 font-bold">{{ raw_roles.gameplay.score }}/10</span>
+                </div>
+                <ul class="space-y-1.5 text-xs gh-text-muted">
+                  {% for s in raw_roles.gameplay.core_strengths %}
+                  <li class="flex items-start gap-1.5"><span class="text-violet-400">•</span><span>{{ s }}</span></li>
+                  {% endfor %}
+                </ul>
+                {% if raw_roles.gameplay.key_assumptions_to_test %}
+                <div class="pt-2 border-t border-violet-500/20">
+                  <div class="text-[11px] font-mono text-violet-300/80 mb-1">待证伪假设</div>
+                  {% for a in raw_roles.gameplay.key_assumptions_to_test %}
+                  <div class="text-xs gh-text-muted">→ {{ a }}</div>
+                  {% endfor %}
+                </div>
+                {% endif %}
+              </div>
+              {% endif %}
+
+              {% if raw_roles.feasibility %}
+              <div class="rounded-xl p-4 bg-cyan-500/5 border border-cyan-500/25 space-y-2.5">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-semibold text-cyan-300 flex items-center gap-1.5">
+                    <i data-lucide="cpu" class="w-3.5 h-3.5"></i>
+                    Reviewer B · 工程优势与底线假设
+                  </span>
+                  <span class="font-mono text-xs text-cyan-300 font-bold">{{ raw_roles.feasibility.score }}/10</span>
+                </div>
+                <ul class="space-y-1.5 text-xs gh-text-muted">
+                  {% for s in raw_roles.feasibility.core_strengths %}
+                  <li class="flex items-start gap-1.5"><span class="text-cyan-400">•</span><span>{{ s }}</span></li>
+                  {% endfor %}
+                </ul>
+                {% if raw_roles.feasibility.key_assumptions_to_test %}
+                <div class="pt-2 border-t border-cyan-500/20">
+                  <div class="text-[11px] font-mono text-cyan-300/80 mb-1">工程验真项</div>
+                  {% for a in raw_roles.feasibility.key_assumptions_to_test %}
+                  <div class="text-xs gh-text-muted">→ {{ a }}</div>
+                  {% endfor %}
+                </div>
+                {% endif %}
+              </div>
+              {% endif %}
+            </div>
+            {% endif %}
+          </div>
+
+          <!-- TAB 2: Risk Radar -->
+          <div x-show="activeTab === 'risks'" x-cloak class="space-y-3.5">
+            <div class="text-xs gh-text-muted">
+              按 <span class="text-rose-400 font-mono">BLOCKER</span> &gt; <span class="text-amber-400 font-mono">HIGH</span> &gt; <span class="text-sky-400 font-mono">MEDIUM</span> 排序。点击任意 <span class="font-mono text-amber-300">[SEC-XX]</span> 标签，右侧原文将自动平滑定位并高亮溯源。
+            </div>
+
+            {% for risk in report.open_risks %}
+            <div id="risk-card-{{ risk.risk_id }}"
+                 :class="highlightedRiskId === '{{ risk.risk_id }}' ? 'risk-highlighted' : ''"
+                 class="gh-surface-2 rounded-xl p-4 border-l-4 space-y-2.5 transition-all
+                 {% if risk.severity == 'blocker' %}border-l-rose-500{% elif risk.severity == 'high' %}border-l-amber-400{% else %}border-l-sky-400{% endif %}">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="font-mono text-xs font-semibold px-1.5 py-0.5 rounded bg-white/10">{{ risk.risk_id }}</span>
+                  <h4 class="text-sm font-semibold">{{ risk.title }}</h4>
+                </div>
+                {% if risk.severity == 'blocker' %}
+                  <span class="text-[10px] font-mono font-semibold uppercase px-2 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/35 text-rose-300">Blocker · 致命阻塞</span>
+                {% elif risk.severity == 'high' %}
+                  <span class="text-[10px] font-mono font-semibold uppercase px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300">High · 高危风险</span>
+                {% else %}
+                  <span class="text-[10px] font-mono font-semibold uppercase px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-300">Medium · 中危</span>
+                {% endif %}
+              </div>
+
+              <p class="text-xs sm:text-sm gh-text-muted leading-relaxed">{{ risk.analysis }}</p>
+
+              {% if risk.citations %}
+              <div class="flex flex-wrap items-center gap-2 pt-1">
+                {% for cit in risk.citations %}
+                <button type="button"
+                        @click="jumpToSection('{{ cit.section_id|escapejs }}', '{{ cit.candidate_name|default:''|escapejs }}')"
+                        class="group inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 transition">
+                  <i data-lucide="link-2" class="w-3 h-3"></i>
+                  <span class="font-mono font-semibold">[{{ cit.section_id }}]</span>
+                  {% if cit.candidate_name and project.mode == 'compare' %}
+                    <span class="text-[10px] opacity-80">{{ cit.candidate_name }} ·</span>
+                  {% endif %}
+                  <span class="max-w-[260px] truncate text-[11px] opacity-90">“{{ cit.quote }}”</span>
+                </button>
+                {% endfor %}
+              </div>
+              {% endif %}
+            </div>
+            {% empty %}
+            <div class="text-sm gh-text-muted py-6 text-center">当前未检测到开放风险项。</div>
+            {% endfor %}
+          </div>
+
+          <!-- TAB 3: Disagreement Arena -->
+          <div x-show="activeTab === 'disagreements'" x-cloak class="space-y-4">
+            <div class="text-xs gh-text-muted">
+              GameHelper 禁止裁判“和稀泥”——保留玩法与可行性双模型的正面冲突与各自依据，并给出最小原型裁决实验。
+            </div>
+
+            {% for d in report.disagreements %}
+            <div class="gh-surface-2 rounded-xl overflow-hidden border border-white/10">
+              <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 bg-white/[0.02]">
+                <div class="text-sm font-semibold flex items-center gap-2">
+                  <span class="font-mono text-xs text-indigo-400">VS #{{ forloop.counter }}</span>
+                  <span>{{ d.topic }}</span>
+                </div>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-white/10">
+                <div class="p-4 border-l-2 border-l-violet-400 bg-violet-500/[0.03] space-y-1.5">
+                  <div class="text-xs font-semibold text-violet-300 flex items-center gap-1.5">
+                    <i data-lucide="gamepad-2" class="w-3.5 h-3.5"></i>
+                    核心玩法视角立场
+                  </div>
+                  <p class="text-xs sm:text-sm gh-text-muted leading-relaxed">{{ d.gameplay_stance }}</p>
+                </div>
+                <div class="p-4 border-l-2 border-l-cyan-400 bg-cyan-500/[0.03] space-y-1.5">
+                  <div class="text-xs font-semibold text-cyan-300 flex items-center gap-1.5">
+                    <i data-lucide="cpu" class="w-3.5 h-3.5"></i>
+                    制作可行性视角立场
+                  </div>
+                  <p class="text-xs sm:text-sm gh-text-muted leading-relaxed">{{ d.feasibility_stance }}</p>
+                </div>
+              </div>
+              <div class="px-4 py-3 border-t border-white/10 bg-indigo-500/10 flex items-start gap-2.5">
+                <i data-lucide="scale" class="w-4 h-4 text-indigo-400 shrink-0 mt-0.5"></i>
+                <div class="text-xs sm:text-sm leading-relaxed">
+                  <span class="font-semibold text-indigo-300">裁判最小实验裁决：</span>
+                  <span class="gh-text-muted">{{ d.recommended_resolution }}</span>
+                </div>
+              </div>
+            </div>
+            {% empty %}
+            <div class="text-sm gh-text-muted py-6 text-center">两位评审在该方案上达成高度一致，无显著视角冲突。</div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <!-- Pinned Linear / GitHub Issue-Style Prototype Ticket -->
+      {% if report.prototype_task %}
+      <section data-tour="report-prototype" class="gh-surface rounded-2xl border-indigo-500/35 overflow-hidden shadow-xl shadow-indigo-950/20">
+        <div class="px-5 py-4 border-b border-white/10 bg-gradient-to-r from-indigo-500/15 via-violet-500/10 to-transparent flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <span class="px-2 py-0.5 rounded font-mono text-[11px] font-semibold bg-indigo-500 text-white">PROTOTYPE TICKET</span>
+            <span class="font-mono text-xs px-2 py-0.5 rounded bg-white/10 text-emerald-300">预计 {{ report.prototype_task.estimated_days }} 天交付</span>
+          </div>
+          <button type="button" @click="copyPrototypeMarkdown()"
+                  class="px-3 py-1.5 rounded-lg text-xs font-medium bg-white/10 hover:bg-white/15 border border-white/15 transition flex items-center gap-1.5">
+            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+            <span>复制为 Markdown 任务单</span>
+          </button>
+        </div>
+
+        <div class="p-5 space-y-5">
+          <div>
+            <h2 class="text-base sm:text-lg font-semibold">{{ report.prototype_task.title }}</h2>
+            <p class="text-xs sm:text-sm gh-text-muted mt-1.5">
+              <span class="font-mono text-indigo-400">验证假设：</span>{{ report.prototype_task.target_hypothesis }}
+            </p>
+          </div>
+
+          <!-- Scope In vs Scope Out -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="rounded-xl p-4 bg-emerald-500/5 border border-emerald-500/25 space-y-2">
+              <div class="text-xs font-mono font-semibold text-emerald-300 flex items-center gap-1.5">
+                <i data-lucide="check-square" class="w-3.5 h-3.5"></i>
+                SCOPE IN · 本次原型必须实现
+              </div>
+              <ul class="space-y-1.5 text-xs gh-text-muted">
+                {% for item in report.prototype_task.scope_in %}
+                <li class="flex items-start gap-2"><span class="text-emerald-400 font-mono">+</span><span>{{ item }}</span></li>
+                {% endfor %}
+              </ul>
+            </div>
+
+            <div class="rounded-xl p-4 bg-rose-500/5 border border-rose-500/25 space-y-2">
+              <div class="text-xs font-mono font-semibold text-rose-300 flex items-center gap-1.5">
+                <i data-lucide="ban" class="w-3.5 h-3.5"></i>
+                SCOPE OUT · 本次明确不做（白盒替代）
+              </div>
+              <ul class="space-y-1.5 text-xs gh-text-muted">
+                {% for item in report.prototype_task.scope_out %}
+                <li class="flex items-start gap-2"><span class="text-rose-400 font-mono">-</span><span>{{ item }}</span></li>
+                {% endfor %}
+              </ul>
+            </div>
+          </div>
+
+          <!-- Interactive Acceptance Criteria Checklist -->
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between">
+              <div class="text-xs font-mono font-semibold text-indigo-300 flex items-center gap-1.5">
+                <i data-lucide="list-checks" class="w-4 h-4"></i>
+                可量化验收条件 Checklist（禁止主观形容词）
+              </div>
+              <span class="font-mono text-xs gh-text-muted"
+                    x-text="checkedCount() + ' / ' + checklist.length + ' 已勾选'"></span>
+            </div>
+
+            <div class="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+              <div class="h-full bg-emerald-400 transition-all duration-300"
+                   :style="`width: ${checklist.length ? Math.round((checkedCount() / checklist.length) * 100) : 0}%`"></div>
+            </div>
+
+            <div class="space-y-2">
+              <template x-for="(item, idx) in checklist" :key="idx">
+                <label class="flex items-start gap-3 p-3 rounded-xl gh-surface-2 cursor-pointer hover:border-indigo-500/40 transition">
+                  <input type="checkbox" x-model="item.done" @change="persistChecklist()"
+                         class="mt-0.5 w-4 h-4 rounded accent-emerald-500 cursor-pointer" />
+                  <span class="text-xs sm:text-sm leading-relaxed transition"
+                        :class="item.done ? 'line-through opacity-55' : ''"
+                        x-text="item.text"></span>
+                </label>
+              </template>
+            </div>
+          </div>
+        </div>
+      </section>
+      {% endif %}
+    </div>
+
+    <!-- RIGHT 35% (4 cols): Fixed Sticky Anchored Source Drawer -->
+    <aside class="lg:col-span-4 lg:sticky lg:top-20">
+      <div class="gh-surface rounded-2xl overflow-hidden flex flex-col max-h-[calc(100vh-6.5rem)]">
+        <div class="px-4 py-3.5 border-b border-white/10 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2 text-sm font-semibold">
+              <i data-lucide="file-code-2" class="w-4 h-4 text-amber-400"></i>
+              <span>原文溯源抽屉</span>
+            </div>
+            <span class="text-[11px] font-mono gh-text-subtle"
+                  x-text="activeVersion().anchored_sections.length + ' 个锚点'"></span>
+          </div>
+
+          <!-- Candidate Selector (when multiple versions in compare mode) -->
+          <div x-show="versions.length > 1" class="flex flex-wrap gap-1.5">
+            <template x-for="(v, idx) in versions" :key="v.id">
+              <button type="button" @click="activeVersionIdx = idx"
+                      class="px-2.5 py-1 rounded-lg text-xs transition font-medium"
+                      :class="activeVersionIdx === idx ? 'bg-indigo-500 text-white' : 'bg-white/5 gh-text-muted hover:bg-white/10'"
+                      x-text="v.candidate_name"></button>
+            </template>
+          </div>
+
+          <!-- Instant Source Search Filter -->
+          <div class="relative no-print">
+            <i data-lucide="search" class="w-3.5 h-3.5 gh-text-subtle absolute left-2.5 top-1/2 -translate-y-1/2"></i>
+            <input type="text" x-model="sourceQuery" placeholder="检索原文关键词或 [SEC-01]…"
+                   class="w-full rounded-lg pl-8 pr-3 py-1.5 text-xs gh-input" />
+          </div>
+        </div>
+
+        <div class="p-3.5 overflow-y-auto space-y-3 flex-1" x-ref="sourceScroll">
+          <template x-for="sec in filteredSections()" :key="sec.id">
+            <div :id="'anchor-' + activeVersion().id + '-' + sec.id"
+                 class="rounded-xl p-3.5 gh-surface-2 border border-white/10 transition-all space-y-2"
+                 :class="highlightedKey === (activeVersion().id + ':' + sec.id) ? 'anchor-highlighted' : ''">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span class="font-mono text-[11px] font-semibold px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 shrink-0"
+                        x-text="'[' + sec.id + ']'"></span>
+                  <span class="text-xs font-medium truncate gh-text-muted" x-text="sec.heading"></span>
+                </div>
+                <div class="flex items-center gap-1 shrink-0" x-show="(sectionRisks[sec.id] || []).length > 0">
+                  <template x-for="rid in (sectionRisks[sec.id] || [])" :key="rid">
+                    <button type="button" @click="jumpToRisk(rid)"
+                            :title="'点击定位引用此段的风险 ' + rid"
+                            class="font-mono text-[10px] px-1.5 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/30 border border-rose-500/30 text-rose-300 transition"
+                            x-text="rid"></button>
+                  </template>
+                </div>
+              </div>
+              <p class="text-xs leading-relaxed whitespace-pre-wrap gh-text-muted" x-text="sec.text"></p>
+            </div>
+          </template>
+          <div x-show="filteredSections().length === 0" class="py-8 text-center text-xs gh-text-subtle">
+            未找到匹配「<span x-text="sourceQuery"></span>」的原文段落
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+  {% endif %}
+
+  <!-- Slide-over Modal: Submit Revised v2 for Re-Review Diff -->
+  <div x-show="reReview.open" x-cloak
+       class="fixed inset-0 z-50 flex justify-end bg-black/65 backdrop-blur-sm">
+    <div class="w-full max-w-2xl h-full gh-surface border-l border-white/15 p-6 flex flex-col justify-between overflow-y-auto shadow-2xl">
+      <div class="space-y-4">
+        <div class="flex items-start justify-between gap-3">
+          <div>
+            <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              Node 4 · 改稿复评闭环 (v{{ primary_version.version_number|default:1 }} → v{{ primary_version.version_number|default:1|add:1 }})
+            </span>
+            <h3 class="text-lg font-semibold mt-1.5">提交改稿后的新版策划案</h3>
+            <p class="text-xs gh-text-muted mt-1">
+              系统将自动携带本轮（Run #{{ run.id }}）的 {{ report.open_risks|length }} 条开放风险与原型任务作为上下文，输出逐条销项状态（已回应 / 部分缓解 / 仍未解决 / 新增风险）。
+            </p>
+          </div>
+          <button @click="reReview.open = false" class="p-1.5 rounded-lg hover:bg-white/10 gh-text-muted">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        {% if report.open_risks %}
+        <div class="rounded-xl p-3.5 gh-surface-2 space-y-2 max-h-40 overflow-y-auto">
+          <div class="text-[11px] font-mono uppercase tracking-wider text-amber-300">改稿速查 · 本轮待回应风险</div>
+          <div class="space-y-1.5">
+            {% for r in report.open_risks %}
+            <div class="text-xs flex items-start gap-2">
+              <span class="font-mono shrink-0 px-1.5 py-0.2 rounded {% if r.severity == 'blocker' %}bg-rose-500/20 text-rose-300{% elif r.severity == 'high' %}bg-amber-500/20 text-amber-300{% else %}bg-sky-500/20 text-sky-300{% endif %}">{{ r.risk_id }}</span>
+              <span class="gh-text-muted">{{ r.title }}</span>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-medium">编辑新版策划案内容（支持 Markdown 标题自动锚定）</span>
+            <div class="flex items-center gap-2">
+              <button type="button" @click="applyConvergedTemplate()"
+                      class="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25 transition">
+                一键注入收敛改稿声明
+              </button>
+              <span class="font-mono gh-text-subtle" x-text="reReview.content.length + ' 字'"></span>
+            </div>
+          </div>
+          <textarea x-model="reReview.content" rows="16"
+                    class="w-full rounded-xl p-4 text-xs sm:text-sm font-mono leading-relaxed gh-input resize-y"></textarea>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between gap-3 pt-4 mt-4 border-t border-white/10">
+        <button type="button" @click="reReview.open = false"
+                class="px-4 py-2 rounded-lg text-xs border border-white/15 hover:bg-white/5 gh-text-muted">
+          取消
+        </button>
+        <button type="button" @click="submitReReview()" :disabled="reReview.submitting"
+                class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-medium shadow-lg shadow-emerald-600/20 flex items-center gap-2 transition">
+          <i data-lucide="loader-2" class="w-4 h-4 animate-spin" x-show="reReview.submitting" x-cloak></i>
+          <i data-lucide="git-diff" class="w-4 h-4" x-show="!reReview.submitting"></i>
+          <span x-text="reReview.submitting ? '正在执行复评比对…' : '提交新版并生成复评 Diff'"></span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script id="gh-versions-data" type="application/json">{{ versions_json|safe }}</script>
+<script id="gh-report-data" type="application/json">{{ report_json|safe }}</script>
+<script id="gh-section-risks" type="application/json">{{ section_risks_json|safe }}</script>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+function reportApp() {
+  const versions = JSON.parse(document.getElementById('gh-versions-data').textContent || '[]');
+  const report = JSON.parse(document.getElementById('gh-report-data').textContent || '{}');
+  const sectionRisks = JSON.parse(document.getElementById('gh-section-risks').textContent || '{}');
+  const criteria = (report.prototype_task && report.prototype_task.acceptance_criteria) || [];
+  const savedDone = new Set(report._checklist_done || []);
+  const runStatus = '{{ run.status }}';
+
+  return {
+    activeTab: 'summary',
+    versions,
+    report,
+    sectionRisks,
+    sourceQuery: '',
+    activeVersionIdx: 0,
+    highlightedKey: '',
+    highlightedRiskId: '',
+    highlightTimer: null,
+    riskTimer: null,
+    liveStatusText: '正在连接实时进度流，完成后将自动展示完整报告…',
+    checklist: criteria.map((text, idx) => ({ text, done: savedDone.has(idx) })),
+    reReview: {
+      open: false,
+      submitting: false,
+      content: (versions[0] && versions[0].raw_content) || '',
+    },
+
+    init() {
+      this.$nextTick(() => lucide.createIcons());
+      if (runStatus !== 'completed' && runStatus !== 'failed') {
+        const es = new EventSource('/api/reviews/{{ run.id }}/stream/');
+        es.addEventListener('role_completed', (e) => {
+          const d = JSON.parse(e.data);
+          this.liveStatusText = `${d.role === 'gameplay' ? '核心玩法' : '制作可行性'}评审已完成（${d.score}/10）…`;
+        });
+        es.addEventListener('synthesizing_started', () => {
+          this.liveStatusText = '裁判节点正在汇总分歧并生成最小原型任务单…';
+        });
+        es.addEventListener('completed', (e) => {
+          const d = JSON.parse(e.data);
+          es.close();
+          window.location.href = d.redirect_url || window.location.href;
+        });
+        es.addEventListener('failed', () => {
+          es.close();
+          window.location.reload();
+        });
+      }
+    },
+
+    async persistChecklist() {
+      const doneIndices = this.checklist
+        .map((item, idx) => (item.done ? idx : -1))
+        .filter((idx) => idx >= 0);
+      try {
+        await fetch('/api/reviews/{{ run.id }}/checklist/', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ done_indices: doneIndices }),
+        });
+      } catch (_) {}
+    },
+
+    activeVersion() {
+      return this.versions[this.activeVersionIdx] || { id: 0, candidate_name: '', anchored_sections: [] };
+    },
+
+    filteredSections() {
+      const list = this.activeVersion().anchored_sections || [];
+      const q = (this.sourceQuery || '').trim().toLowerCase();
+      if (!q) return list;
+      return list.filter(s =>
+        (s.id || '').toLowerCase().includes(q) ||
+        (s.heading || '').toLowerCase().includes(q) ||
+        (s.text || '').toLowerCase().includes(q)
+      );
+    },
+
+    jumpToRisk(riskId) {
+      this.activeTab = 'risks';
+      this.$nextTick(() => {
+        const el = document.getElementById('risk-card-' + riskId);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          this.highlightedRiskId = '';
+          this.$nextTick(() => {
+            this.highlightedRiskId = riskId;
+            clearTimeout(this.riskTimer);
+            this.riskTimer = setTimeout(() => { this.highlightedRiskId = ''; }, 2100);
+          });
+        }
+      });
+    },
+
+    applyConvergedTemplate() {
+      const patch = `\n\n## 首版收敛声明与技术兜底（回应 v1 评审）\n- 明确砍掉全部外围养成、联机、多结局与大批量立绘，首版仅保留 2 位核心角色与 1 个核心场景的白盒切片。\n- 接入 JSON Schema 结构化状态机与规则降级兜底，确保次日可观测行为变化 100% 可复现且零报错。\n- 第 4 天白盒验收标准：5 名试玩者 90 秒内完成首次决策，至少 4/5 能准确复述因果变化。`;
+      if (!this.reReview.content.includes('首版收敛声明与技术兜底')) {
+        this.reReview.content = this.reReview.content.trim() + patch;
+        notifyToast('已注入收敛声明与量化验收段，可直接点击提交复评');
+      }
+    },
+
+    switchCandidate(candName) {
+      const idx = this.versions.findIndex(v => v.candidate_name === candName);
+      if (idx !== -1) this.activeVersionIdx = idx;
+    },
+
+    checkedCount() {
+      return this.checklist.filter(i => i.done).length;
+    },
+
+    jumpToSection(sectionId, candidateName) {
+      if (candidateName) {
+        this.switchCandidate(candidateName);
+      }
+      const ver = this.activeVersion();
+      this.$nextTick(() => {
+        const elId = `anchor-${ver.id}-${sectionId}`;
+        const el = document.getElementById(elId);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          this.highlightedKey = '';
+          this.$nextTick(() => {
+            this.highlightedKey = `${ver.id}:${sectionId}`;
+            clearTimeout(this.highlightTimer);
+            this.highlightTimer = setTimeout(() => { this.highlightedKey = ''; }, 2300);
+          });
+        } else {
+          notifyToast(`未在当前文档找到锚点 [${sectionId}]`, 'error');
+        }
+      });
+    },
+
+    async copyPrototypeMarkdown() {
+      const p = this.report.prototype_task;
+      if (!p) return;
+      const md = [
+        `# ${p.title}`,
+        '',
+        `> **核心验证假设**：${p.target_hypothesis}`,
+        `> **预计原型工期**：${p.estimated_days} 天`,
+        '',
+        '## Scope In（本次原型必须实现）',
+        ...(p.scope_in || []).map(x => `- ${x}`),
+        '',
+        '## Scope Out（本次明确不做）',
+        ...(p.scope_out || []).map(x => `- ${x}`),
+        '',
+        '## 可量化验收条件 (Acceptance Criteria)',
+        ...this.checklist.map(c => `- [${c.done ? 'x' : ' '}] ${c.text}`),
+      ].join('\n');
+
+      try {
+        await navigator.clipboard.writeText(md);
+        notifyToast('已复制最小原型任务单（Markdown）到剪贴板');
+      } catch (_) {
+        const ta = document.createElement('textarea');
+        ta.value = md;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        notifyToast('已复制最小原型任务单（Markdown）到剪贴板');
+      }
+    },
+
+    openReReviewModal() {
+      this.reReview.open = true;
+      this.$nextTick(() => lucide.createIcons());
+    },
+
+    async submitReReview() {
+      if (!this.reReview.content.trim()) {
+        notifyToast('新版策划案内容不能为空', 'error');
+        return;
+      }
+      this.reReview.submitting = true;
+      try {
+        const candName = this.activeVersion().candidate_name || '主方案';
+        const verResp = await fetch('/api/projects/{{ project.id }}/versions/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            candidate_name: candName,
+            raw_content: this.reReview.content,
+          }),
+        });
+        const verData = await verResp.json();
+        if (!verResp.ok) throw new Error(verData.error || '提交新版失败');
+
+        const revResp = await fetch('/api/projects/{{ project.id }}/reviews/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...window.getByokHeaders() },
+          body: JSON.stringify({
+            version_ids: [verData.id],
+            previous_run_id: {{ run.id }},
+          }),
+        });
+        const revData = await revResp.json();
+        if (!revResp.ok) throw new Error(revData.error || '启动复评失败');
+
+        notifyToast('复评任务已启动，正在生成逐条风险销项 Diff…');
+        const es = new EventSource(revData.stream_url);
+        es.addEventListener('completed', (e) => {
+          const d = JSON.parse(e.data);
+          es.close();
+          window.location.href = d.redirect_url || `/runs/${revData.run_id}/diff/`;
+        });
+        es.addEventListener('failed', (e) => {
+          const d = JSON.parse(e.data);
+          es.close();
+          this.reReview.submitting = false;
+          notifyToast('复评失败：' + (d.error || '未知错误'), 'error');
+        });
+      } catch (err) {
+        this.reReview.submitting = false;
+        notifyToast(err.message, 'error');
+      }
+    }
+  };
+}
+</script>
+{% endblock %}
