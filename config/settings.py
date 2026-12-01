@@ -50,7 +50,10 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
-    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    # 注意：不启用 XFrameOptionsMiddleware。魔搭创空间把应用以跨源 iframe
+    # (itworkertango-gamehelper.ms.show 嵌在 www.modelscope.cn 内) 方式加载，
+    # 若发送 X-Frame-Options: SAMEORIGIN 会被浏览器拒绝渲染(白屏/破图标)。
+    # 本工具为公开演示、API 多为 csrf_exempt，去掉该头以允许被创空间嵌入。
 ]
 
 ROOT_URLCONF = "config.urls"
